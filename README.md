@@ -1,2 +1,23 @@
-# battleship-3d
-3D Battleship in the browser with free peer-to-peer multiplayer
+# Battleship 3D
+
+A browser Battleship game with 3D ships, bomb drops, water splashes, explosions and dramatic synthesized music.
+
+- **Play vs Computer** or **online with a friend**.
+- **Free multiplayer:** players connect directly to each other (WebRTC via [PeerJS](https://peerjs.com/)). The free public PeerJS server only introduces the two browsers. There is no game server to run or pay for.
+- **Free hosting:** it's a static site with no build step, so GitHub Pages can host it.
+
+## Play online with a friend
+1. Open the game and click **Create Online Game**.
+2. Send your friend the 4-letter code (or click **Copy Invite Link**).
+3. Your friend clicks **Join Online Game** and enters the code.
+
+## Run locally
+```
+python3 -m http.server 8080
+```
+Then open http://localhost:8080.
+
+## Tech
+- [three.js](https://threejs.org/) r160 (vendored in `vendor/`)
+- PeerJS 1.5.4 (vendored in `vendor/`)
+- Web Audio API for all music and sound effects (no audio files)

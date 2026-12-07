@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Battleship 3D</title>
+  <link rel="stylesheet" href="style.css" />
+  <script src="vendor/peerjs.min.js"></script>
+  <script type="importmap">
+    { "imports": { "three": "./vendor/three.module.js" } }
+  </script>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="flash"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <div id="status-bar">
+      <div id="turn-indicator"></div>
+      <div id="status-text"></div>
+    </div>
+    <div id="fleets">
+      <div class="fleet-panel" id="my-fleet-panel">
+        <h3>Your Fleet</h3>
+        <ul id="my-fleet-list"></ul>
+      </div>
+      <div class="fleet-panel" id="enemy-fleet-panel">
+        <h3>Enemy Fleet</h3>
+        <ul id="enemy-fleet-list"></ul>
+      </div>
+    </div>
+    <div id="placement-controls" class="hidden">
+      <button id="btn-rotate">Rotate (R)</button>
+      <button id="btn-random">Random</button>
+      <button id="btn-clear">Clear</button>
+      <button id="btn-ready" class="primary" disabled>Ready for Battle</button>
+    </div>
+    <div id="view-controls" class="hidden">
+      <button id="btn-view-mine">My Fleet</button>
+      <button id="btn-view-enemy">Enemy Waters</button>
+    </div>
+  </div>
+
+  <button id="btn-mute" title="Music & sound">&#9835; ON</button>
+
+  <!-- Menu -->
+  <div id="menu" class="overlay">
+    <div class="panel">
+      <h1>BATTLESHIP <span>3D</span></h1>
+      <p class="tagline">Command your fleet. Sink the enemy.</p>
+      <div id="menu-main" class="menu-section">
+        <button id="btn-ai" class="big primary">Play vs Computer</button>
+        <button id="btn-host" class="big">Create Online Game</button>
+        <button id="btn-join-open" class="big">Join Online Game</button>
+      </div>
+      <div id="menu-host" class="menu-section hidden">
+        <p>Send this code to your friend:</p>
+        <div id="host-code" class="code">....</div>
+        <button id="btn-copy-link">Copy Invite Link</button>
+        <p id="host-status" class="small">Connecting to matchmaking...</p>
+        <button id="btn-host-cancel" class="link">Back</button>
+      </div>
+      <div id="menu-join" class="menu-section hidden">
+        <p>Enter your friend's game code:</p>
+        <input id="join-code" maxlength="4" placeholder="ABCD" autocomplete="off" />
+        <button id="btn-join" class="big primary">Join</button>
+        <p id="join-status" class="small"></p>
+        <button id="btn-join-cancel" class="link">Back</button>
+      </div>
+      <p class="help">Place your 5 ships, then take turns dropping bombs on the enemy grid.
+        First to sink the whole enemy fleet wins.</p>
+    </div>
+  </div>
+
+  <!-- Game over / message overlay -->
+  <div id="message" class="overlay hidden">
+    <div class="panel">
+      <h1 id="message-title"></h1>
+      <p id="message-text"></p>
+      <button id="btn-again" class="big primary">Play Again</button>
+      <button id="btn-menu" class="big">Main Menu</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

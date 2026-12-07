@@ -1,0 +1,210 @@
+import * as THREE from 'three';
+
+export const FLEET = [
+  { key: 'carrier', name: 'Carrier', len: 5 },
+  { key: 'battleship', name: 'Battleship', len: 4 },
+  { key: 'cruiser', name: 'Cruiser', len: 3 },
+  { key: 'submarine', name: 'Submarine', len: 3 },
+  { key: 'destroyer', name: 'Destroyer', len: 2 },
+];
+
+const M = {
+  hull: new THREE.MeshStandardMaterial({ color: 0x5b6670, metalness: 0.6, roughness: 0.45 }),
+  hullDark: new THREE.MeshStandardMaterial({ color: 0x3a434b, metalness: 0.6, roughness: 0.5 }),
+  deck: new THREE.MeshStandardMaterial({ color: 0x7d878f, metalness: 0.3, roughness: 0.7 }),
+  flight: new THREE.MeshStandardMaterial({ color: 0x2f3438, metalness: 0.2, roughness: 0.9 }),
+  stripe: new THREE.MeshStandardMaterial({ color: 0x8a1f17, metalness: 0.2, roughness: 0.6 }),
+  white: new THREE.MeshStandardMaterial({ color: 0xe8e8e0, roughness: 0.6 }),
+  dark: new THREE.MeshStandardMaterial({ color: 0x1c2125, metalness: 0.5, roughness: 0.5 }),
+  window: new THREE.MeshStandardMaterial({ color: 0xffd27a, emissive: 0xffaa33, emissiveIntensity: 1.2 }),
+  sub: new THREE.MeshStandardMaterial({ color: 0x23292e, metalness: 0.5, roughness: 0.4 }),
+};
+
+function box(w, h, d, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  m.position.set(x, y, z);
+  return m;
+}
+function cyl(rt, rb, h, mat, seg = 12) {
+  return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+}
+
+function hull(length, width, height, bowLen, mat) {
+  const h = length / 2, w = width / 2;
+  const s = new THREE.Shape();
+  s.moveTo(-h, -w * 0.8);
+  s.quadraticCurveTo(-h, -w, -h + 0.1, -w);
+  s.lineTo(h - bowLen, -w);
+  s.quadraticCurveTo(h - bowLen * 0.3, -w * 0.8, h, 0);
+  s.quadraticCurveTo(h - bowLen * 0.3, w * 0.8, h - bowLen, w);
+  s.lineTo(-h + 0.1, w);
+  s.quadraticCurveTo(-h, w, -h, w * 0.8);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: height, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 2, curveSegments: 10 });
+  g.rotateX(-Math.PI / 2);
+  const mesh = new THREE.Mesh(g, mat);
+  return mesh;
+}
+
+function turret(dir = 1, scale = 1) {
+  const g = new THREE.Group();
+  const base = cyl(0.13 * scale, 0.15 * scale, 0.09 * scale, M.hullDark, 14);
+  g.add(base);
+  const top = box(0.2 * scale, 0.08 * scale, 0.22 * scale, M.hull, 0.02 * dir * scale, 0.06 * scale, 0);
+  g.add(top);
+  for (const z of [-0.05, 0.05]) {
+    const b = cyl(0.018 * scale, 0.022 * scale, 0.36 * scale, M.dark, 8);
+    b.rotation.z = Math.PI / 2;
+    b.position.set(0.2 * dir * scale, 0.07 * scale, z * scale);
+    g.add(b);
+  }
+  return g;
+}
+
+function bridge(h = 0.35) {
+  const g = new THREE.Group();
+  g.add(box(0.36, h * 0.5, 0.32, M.deck, 0, h * 0.25, 0));
+  g.add(box(0.28, h * 0.35, 0.28, M.deck, 0.02, h * 0.67, 0));
+  g.add(box(0.03, 0.04, 0.29, M.window, 0.15, h * 0.72, 0));
+  const mast = cyl(0.015, 0.02, 0.4, M.dark, 6);
+  mast.position.set(-0.02, h + 0.2, 0);
+  g.add(mast);
+  const yard = box(0.02, 0.02, 0.24, M.dark, -0.02, h + 0.28, 0);
+  g.add(yard);
+  return g;
+}
+
+function funnel() {
+  const f = cyl(0.08, 0.1, 0.32, M.hullDark, 12);
+  f.position.y = 0.16;
+  f.rotation.z = 0.12;
+  const cap = cyl(0.085, 0.085, 0.04, M.dark, 12);
+  cap.position.y = 0.32;
+  const g = new THREE.Group();
+  g.add(f, cap);
+  return g;
+}
+
+function plane() {
+  const g = new THREE.Group();
+  g.add(box(0.26, 0.04, 0.05, M.white));
+  g.add(box(0.07, 0.015, 0.26, M.white, 0.02, 0, 0));
+  g.add(box(0.05, 0.012, 0.11, M.white, -0.11, 0.01, 0));
+  g.add(box(0.04, 0.06, 0.01, M.white, -0.11, 0.035, 0));
+  return g;
+}
+
+export function createShipModel(key, len) {
+  const g = new THREE.Group();
+  const L = len * 0.92;
+  const deckY = 0.2;
+  if (key === 'submarine') {
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.2, L - 0.4, 6, 16), M.sub);
+    body.rotation.z = Math.PI / 2;
+    body.scale.set(1, 1, 0.85);
+    body.position.y = 0.0;
+    g.add(body);
+    const tower = box(0.42, 0.28, 0.14, M.sub, 0.15, 0.3, 0);
+    g.add(tower);
+    const towerTop = box(0.3, 0.05, 0.12, M.dark, 0.12, 0.46, 0);
+    g.add(towerTop);
+    const peri = cyl(0.012, 0.012, 0.25, M.dark, 6);
+    peri.position.set(0.18, 0.58, 0);
+    g.add(peri);
+    const fin = box(0.12, 0.02, 0.5, M.sub, 0.15, 0.28, 0);
+    g.add(fin);
+    const rudder = box(0.16, 0.22, 0.02, M.sub, -L / 2 + 0.05, 0.05, 0);
+    g.add(rudder);
+    g.userData.baseY = -0.02;
+  } else {
+    const width = key === 'carrier' ? 0.62 : key === 'battleship' ? 0.56 : key === 'cruiser' ? 0.48 : 0.4;
+    const bowLen = Math.min(0.9, L * 0.28);
+    const hullH = 0.45;
+    const h = hull(L, width, hullH, bowLen, M.hull);
+    h.position.y = -0.25;
+    g.add(h);
+    // waterline stripe
+    const s = hull(L * 1.005, width * 1.02, 0.07, bowLen, M.stripe);
+    s.position.y = -0.06;
+    g.add(s);
+
+    if (key === 'carrier') {
+      const fd = box(L * 1.02, 0.06, width * 1.45, M.flight, -0.05, deckY + 0.03, 0.06);
+      g.add(fd);
+      const line = box(L * 0.9, 0.005, 0.025, M.white, -0.05, deckY + 0.065, 0.06);
+      g.add(line);
+      for (let i = 0; i < 6; i++) g.add(box(0.12, 0.005, 0.02, M.white, -L / 2 + 0.4 + i * 0.6, deckY + 0.066, -0.12));
+      const island = new THREE.Group();
+      island.add(box(0.7, 0.32, 0.16, M.deck, 0, 0.16, 0));
+      island.add(box(0.4, 0.14, 0.14, M.deck, 0.05, 0.39, 0));
+      island.add(box(0.02, 0.04, 0.15, M.window, 0.26, 0.4, 0));
+      const mast = cyl(0.015, 0.02, 0.45, M.dark, 6); mast.position.set(0.05, 0.68, 0); island.add(mast);
+      const radar = box(0.02, 0.08, 0.2, M.dark, 0.05, 0.75, 0); island.add(radar);
+      island.position.set(0.3, deckY + 0.06, -width * 0.62);
+      g.add(island);
+      for (let i = 0; i < 3; i++) {
+        const p = plane();
+        p.position.set(-L / 2 + 0.6 + i * 0.55, deckY + 0.085, 0.18 - (i % 2) * 0.12);
+        p.rotation.y = 0.5;
+        g.add(p);
+      }
+      const p2 = plane(); p2.position.set(L / 2 - 0.5, deckY + 0.085, 0.15); g.add(p2);
+    } else {
+      g.add(box(L * 0.7, 0.05, width * 0.7, M.deck, -0.05, deckY + 0.02, 0));
+      if (key === 'battleship') {
+        g.add(box(1.0, 0.16, 0.36, M.deck, -0.15, deckY + 0.1, 0));
+        const b = bridge(0.42); b.position.set(0.15, deckY + 0.18, 0); g.add(b);
+        const f = funnel(); f.position.set(-0.35, deckY + 0.18, 0); g.add(f);
+        const t1 = turret(1, 1.15); t1.position.set(L / 2 - 0.85, deckY + 0.06, 0); g.add(t1);
+        const t2 = turret(1, 1.15); t2.position.set(L / 2 - 1.35, deckY + 0.14, 0); g.add(t2);
+        const t3 = turret(-1, 1.15); t3.position.set(-L / 2 + 0.55, deckY + 0.06, 0); g.add(t3);
+      } else if (key === 'cruiser') {
+        g.add(box(0.7, 0.14, 0.3, M.deck, -0.05, deckY + 0.09, 0));
+        const b = bridge(0.34); b.position.set(0.18, deckY + 0.16, 0); g.add(b);
+        const f = funnel(); f.position.set(-0.22, deckY + 0.16, 0); g.add(f);
+        const t1 = turret(1); t1.position.set(L / 2 - 0.65, deckY + 0.06, 0); g.add(t1);
+        const t2 = turret(-1); t2.position.set(-L / 2 + 0.45, deckY + 0.06, 0); g.add(t2);
+      } else {
+        const b = bridge(0.3); b.position.set(0.05, deckY + 0.04, 0); g.add(b);
+        const f = funnel(); f.scale.setScalar(0.8); f.position.set(-0.28, deckY + 0.04, 0); g.add(f);
+        const t1 = turret(1, 0.85); t1.position.set(L / 2 - 0.45, deckY + 0.06, 0); g.add(t1);
+      }
+    }
+    g.userData.baseY = 0;
+  }
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; } });
+  return g;
+}
+
+const ghostOk = new THREE.MeshStandardMaterial({ color: 0x55d0ff, transparent: true, opacity: 0.55, emissive: 0x1a6aa0, depthWrite: false });
+const ghostBad = new THREE.MeshStandardMaterial({ color: 0xff4433, transparent: true, opacity: 0.55, emissive: 0x801a10, depthWrite: false });
+
+export function makeGhost(model) {
+  model.traverse((o) => { if (o.isMesh) o.material = ghostOk; });
+  model.userData.setValid = (ok) => model.traverse((o) => { if (o.isMesh) o.material = ok ? ghostOk : ghostBad; });
+  return model;
+}
+
+const charred = new THREE.MeshStandardMaterial({ color: 0x2a2522, metalness: 0.3, roughness: 0.9 });
+export function charShip(model) {
+  model.traverse((o) => { if (o.isMesh && o.material !== M.window) o.material = charred; });
+}
+
+export function createBomb() {
+  const g = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x3b4a34, metalness: 0.5, roughness: 0.5 });
+  const body = cyl(0.12, 0.12, 0.5, mat, 14); g.add(body);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), mat);
+  nose.rotation.x = Math.PI; nose.position.y = -0.25; g.add(nose);
+  const tail = cyl(0.12, 0.05, 0.25, mat, 14); tail.position.y = 0.37; g.add(tail);
+  const finMat = new THREE.MeshStandardMaterial({ color: 0x2a3326, metalness: 0.5, roughness: 0.5, side: THREE.DoubleSide });
+  for (let i = 0; i < 4; i++) {
+    const fin = box(0.02, 0.22, 0.2, finMat);
+    fin.position.y = 0.45;
+    const pivot = new THREE.Group(); pivot.rotation.y = (i * Math.PI) / 2; pivot.add(fin); fin.position.z = 0.1;
+    g.add(pivot);
+  }
+  const band = cyl(0.125, 0.125, 0.04, new THREE.MeshStandardMaterial({ color: 0xd0a020 }), 14);
+  band.position.y = -0.1; g.add(band);
+  return g;
+}
