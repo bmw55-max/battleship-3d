@@ -58,7 +58,9 @@ export class AudioEngine {
     this.song = SONGS[0];
     this.bpm = this.song.bpm;
     this.customEl = null;
+    this.customGain = null;
     this.pendingCustom = null;
+    this.pendingCustomErr = null;
   }
 
   // Switch to a built-in song by id.
@@ -69,33 +71,47 @@ export class AudioEngine {
     this.bpm = song.bpm;
     if (!this.ctx) return;
     this.beatDur = 60 / this.bpm;
-    this.step = Math.ceil(this.step / 16) * 16;
-    this.nextStep = Math.max(this.nextStep, this.ctx.currentTime + 0.05);
-    this.music.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.3);
+    this.step = 0;
+    this.nextStep = this.ctx.currentTime + 0.05;
+    this.music.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.25);
   }
 
   // Play the player's own audio file (a Blob) on loop instead of the synthesized music.
-  playCustom(blob) {
+  playCustom(blob, onError = null) {
     this._stopCustom();
     this.song = null;
-    if (!this.ctx) { this.pendingCustom = blob; return; }
+    if (!this.ctx) { this.pendingCustom = blob; this.pendingCustomErr = onError; return; }
+    this.music.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
     const el = new Audio(URL.createObjectURL(blob));
     el.loop = true;
     const src = this.ctx.createMediaElementSource(el);
     const g = this.ctx.createGain(); g.gain.value = 0.7;
     src.connect(g).connect(this.master);
     this.customEl = el;
-    el.play().catch(() => { this.pendingCustom = blob; });
+    this.customGain = g;
+    el.play().catch((err) => {
+      if (this.customEl !== el) return;
+      if (err && err.name === 'NotAllowedError') {
+        this._stopCustom();
+        this.pendingCustom = blob;
+        this.pendingCustomErr = onError;
+      } else {
+        this._stopCustom();
+        if (onError) onError(err);
+      }
+    });
   }
   _stopCustom() {
     this.pendingCustom = null;
+    this.pendingCustomErr = null;
     if (this.customEl) { this.customEl.pause(); URL.revokeObjectURL(this.customEl.src); this.customEl = null; }
+    if (this.customGain) { this.customGain.disconnect(); this.customGain = null; }
   }
 
   init() {
     if (this.ctx) {
       if (this.ctx.state === 'suspended') this.ctx.resume();
-      if (this.pendingCustom) this.playCustom(this.pendingCustom);
+      if (this.pendingCustom) this.playCustom(this.pendingCustom, this.pendingCustomErr);
       return;
     }
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -112,7 +128,7 @@ export class AudioEngine {
     this.reverbGain = ctx.createGain(); this.reverbGain.gain.value = 0.45;
     this.reverb.connect(this.reverbGain).connect(this.master);
 
-    this.music = ctx.createGain(); this.music.gain.value = 0.55;
+    this.music = ctx.createGain(); this.music.gain.value = this.pendingCustom ? 0 : 0.55;
     this.music.connect(this.master);
     this.music.connect(this.reverb);
     this.sfx = ctx.createGain(); this.sfx.gain.value = 0.9;
@@ -128,7 +144,7 @@ export class AudioEngine {
     this.noiseBuf = this._noise(2);
     this.setIntensity(this.intensity, true);
     this._startScheduler();
-    if (this.pendingCustom) this.playCustom(this.pendingCustom);
+    if (this.pendingCustom) this.playCustom(this.pendingCustom, this.pendingCustomErr);
   }
 
   _impulse(seconds, decay) {

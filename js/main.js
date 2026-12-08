@@ -113,8 +113,15 @@ function viewFor(target) {
   if (target === 'command') {
     const vfov = (camera.fov * Math.PI) / 180;
     const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-    const d = Math.max(12.5 / 2 / Math.tan(hfov / 2), 17.5 / 2 / Math.tan(vfov / 2)) * 1.05;
-    const look = new THREE.Vector3(0, 0, 1.3);
+    const halfV = Math.tan(vfov / 2);
+    const topInset = Math.max(0, $('status-bar').getBoundingClientRect().bottom + 6);
+    const cmdEl = $('cmd-panel');
+    const bottomInset = !cmdEl.classList.contains('hidden') ? Math.max(0, innerHeight - cmdEl.getBoundingClientRect().top + 6) : 0;
+    const availH = Math.max(innerHeight * 0.35, innerHeight - topInset - bottomInset);
+    const d = Math.max(12.5 / 2 / Math.tan(hfov / 2), (17.5 / 2 / halfV) * (innerHeight / availH)) * 1.05;
+    const look = new THREE.Vector3(0, 0, 0.4);
+    const shiftPx = (bottomInset - topInset) / 2;
+    look.z += (shiftPx / innerHeight) * (2 * d * halfV) * 1.15;
     return { look, pos: look.clone().add(new THREE.Vector3(0, 1, 0.42).normalize().multiplyScalar(d)) };
   }
   const overview = target === 'overview';
@@ -987,13 +994,21 @@ function setFleetListsOpen(open) {
 canvas.addEventListener('pointermove', (e) => { if (command.active) return command.onHover(commandCell(e)); updatePointer(e); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
+  if (!$('music-panel').classList.contains('hidden')) {
+    $('music-panel').classList.add('hidden');
+    return;
+  }
+  if (!e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
   if (command.active) {
+    const fleetButton = $('btn-fleets');
+    if (e.button === 0 && fleetButton.getAttribute('aria-expanded') === 'true' && fleetButton.offsetParent) {
+      return setFleetListsOpen(false);
+    }
     const cell = commandCell(e);
     if (e.button === 2) return command.select(command.sel);
     command.onHover(cell);
     return command.onClick(cell);
   }
-  if (!e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
   updatePointer(e);
   const fleetButton = $('btn-fleets');
   if (e.button === 0 && S.hover && fleetButton.getAttribute('aria-expanded') === 'true' && fleetButton.offsetParent) {
@@ -1015,7 +1030,11 @@ window.addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
   cheatKey(e.key);
   if (e.key === 'r' || e.key === 'R') rotate();
-  if (e.key === 'Escape' && S.armed) setArmedPower(null);
+  if (e.key === 'Escape') {
+    if (!$('music-panel').classList.contains('hidden')) $('music-panel').classList.add('hidden');
+    else if (command.active && command.phase === 'battle' && command.turn === 'me' && !command.busy) command.select(command.sel);
+    else if (S.armed) setArmedPower(null);
+  }
   if (e.key === 'Enter' && !$('menu-join').classList.contains('hidden')) joinGame();
 });
 window.addEventListener('resize', () => {
@@ -1079,26 +1098,50 @@ $('btn-mute').onclick = () => {
 
 // ---------------- Music picker ----------------
 const SONG_KEY = 'battleship-song';
-let currentSong = localStorage.getItem(SONG_KEY) || SONGS[0].id;
+let currentSong = SONGS[0].id;
+try { currentSong = localStorage.getItem(SONG_KEY) || SONGS[0].id; } catch (_) {}
 async function customSongs() { try { return await songStore.list(); } catch (_) { return []; } }
 async function renderSongs() {
   const list = [...SONGS.map(({ id, name }) => ({ id, name })), ...(await customSongs())];
   $('song-list').innerHTML = list.map((x) => `<li class="${x.id === currentSong ? 'selected' : ''}" data-id="${x.id}">
-    <button class="pick">${x.id === currentSong ? '&#9654; ' : ''}${escapeHtml(x.name)}${x.id.startsWith('custom:') ? '<small>your song</small>' : ''}</button>
+    <button class="pick" title="${escapeHtml(x.name)}">${x.id === currentSong ? '&#9654; ' : ''}${escapeHtml(x.name)}${x.id.startsWith('custom:') ? '<small>your song</small>' : ''}</button>
     ${x.id.startsWith('custom:') ? '<button class="del" title="Remove">&#10005;</button>' : ''}</li>`).join('');
   const cur = list.find((x) => x.id === currentSong);
   $('song-name').textContent = cur ? cur.name : SONGS[0].name;
 }
 const escapeHtml = (t) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+function validateAudioFile(file) {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const el = new Audio();
+    let settled = false;
+    const done = (ok) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      el.src = '';
+      URL.revokeObjectURL(url);
+      resolve(ok);
+    };
+    const timer = setTimeout(() => done(false), 4000);
+    el.onloadedmetadata = () => done(true);
+    el.onerror = () => done(false);
+    el.preload = 'metadata';
+    el.src = url;
+  });
+}
 async function selectSong(id) {
   audio.init();
   if (id.startsWith('custom:')) {
     const blob = await songStore.get(id).catch(() => null);
     if (!blob) return selectSong(SONGS[0].id);
-    audio.playCustom(blob);
+    audio.playCustom(blob, () => {
+      toast('COULD NOT PLAY SONG', '#ff8a4c');
+      selectSong(SONGS[0].id);
+    });
   } else audio.setSong(id);
   currentSong = id;
-  localStorage.setItem(SONG_KEY, id);
+  try { localStorage.setItem(SONG_KEY, id); } catch (_) {}
   renderSongs();
 }
 $('btn-music').onclick = () => { $('music-panel').classList.toggle('hidden'); renderSongs(); };
@@ -1115,7 +1158,8 @@ $('song-list').onclick = async (e) => {
 $('song-file').onchange = async (e) => {
   const file = e.target.files[0]; e.target.value = '';
   if (!file) return;
-  try { selectSong(await songStore.add(file)); } catch (_) { toast('COULD NOT SAVE SONG', '#aaa'); }
+  if (!(await validateAudioFile(file))) { toast('UNSUPPORTED AUDIO FILE', '#ff8a4c'); return; }
+  try { await selectSong(await songStore.add(file)); } catch (_) { toast('COULD NOT SAVE SONG', '#aaa'); }
 };
 document.addEventListener('pointerdown', (e) => {
   if (!e.target.closest('#music-panel, #btn-music')) $('music-panel').classList.add('hidden');
@@ -1123,7 +1167,8 @@ document.addEventListener('pointerdown', (e) => {
 (async () => {
   if (currentSong.startsWith('custom:')) {
     const blob = await songStore.get(currentSong).catch(() => null);
-    if (blob) audio.playCustom(blob); else currentSong = SONGS[0].id;
+    if (blob) audio.playCustom(blob, () => { toast('COULD NOT PLAY SONG', '#ff8a4c'); selectSong(SONGS[0].id); });
+    else currentSong = SONGS[0].id;
   } else audio.setSong(currentSong);
   renderSongs();
 })();
@@ -1244,6 +1289,14 @@ const command = new FleetCommand({
       show('cmd-panel', state !== 'none');
       show('cmd-deploy', state === 'deploy');
       show('cmd-battle', state === 'battle' || state === 'wait');
+      if (command.active && cam.view === 'command') {
+        requestAnimationFrame(() => {
+          if (!command.active || cam.view !== 'command') return;
+          const v = viewFor('command');
+          cam.toPos.copy(v.pos); cam.toLook.copy(v.look);
+          if (cam.t >= 1) { cam.pos.copy(v.pos); cam.look.copy(v.look); }
+        });
+      }
     },
     fleet: renderCommandUI,
     gameOver(won, text) {
@@ -1266,7 +1319,7 @@ function renderCommandUI(cmd) {
     const pips = mine ? '■'.repeat(s.len - s.hits.size) + '□'.repeat(s.hits.size) : '■'.repeat(s.len);
     const extra = mine && s.key === 'carrier' ? `<small>${s.planes} planes</small>` : '';
     const cls = [s.sunk ? 'sunk' : '', mine && cmd.sel === s ? 'sel' : '', mine && s.acted && cmd.turn === 'me' ? 'done' : ''].join(' ');
-    return `<li class="${cls}"><span>${s.name}${extra}</span><span class="pips">${pips}</span></li>`;
+    return `<li class="${cls}"${mine ? ` data-ship="${s.key}"` : ''}><span>${s.name}${extra}</span><span class="pips">${pips}</span></li>`;
   };
   $('my-fleet-list').innerHTML = cmd.ships.filter((s) => s.side === 'me').map((s) => li(s, true)).join('');
   $('enemy-fleet-list').innerHTML = cmd.ships.filter((s) => s.side === 'ai').map((s) => li(s, false)).join('');
@@ -1274,7 +1327,8 @@ function renderCommandUI(cmd) {
   if (s) {
     $('cmd-ship').textContent = `${s.name}${s.acted ? ' (orders given)' : ''}`;
     const sp = s.spec;
-    $('cmd-desc').textContent = `${sp.desc} Moves ${sp.move}${sp.range ? `, range ${sp.range}` : ''}.${cmd.mode === 'raid' ? ` Pick up to ${Math.min(3, s.planes)} targets.` : ''}`;
+    const extraDesc = s.key === 'carrier' && s.planes <= 0 ? ' No planes left — Move only.' : cmd.mode === 'raid' ? ` Pick up to ${Math.min(3, s.planes)} targets.` : '';
+    $('cmd-desc').textContent = `${sp.desc} Moves ${sp.move}${sp.range ? `, range ${sp.range}` : ''}.${extraDesc}`;
   } else {
     $('cmd-ship').textContent = myTurn ? 'Select a ship' : cmd.phase === 'battle' ? 'Enemy turn' : '';
     $('cmd-desc').textContent = myTurn ? 'Click one of your ships in the blue waters.' : '';
@@ -1321,6 +1375,13 @@ $('cmd-raid').onclick = () => command.setMode('raid');
 $('cmd-launch').onclick = () => command.launch();
 $('cmd-end').onclick = () => command.endTurn();
 $('cmd-quit').onclick = $('cmd-quit2').onclick = goMenu;
+$('my-fleet-list').onclick = (e) => {
+  if (!command.active || command.phase !== 'battle' || command.turn !== 'me' || command.busy) return;
+  const key = e.target.closest('li[data-ship]')?.dataset.ship;
+  if (!key) return;
+  const ship = command.ships.find((s) => s.side === 'me' && s.key === key && !s.sunk);
+  if (ship) { audio.click(); command.select(ship); setFleetListsOpen(false); }
+};
 
 // ---------------- Boot ----------------
 goMenu();

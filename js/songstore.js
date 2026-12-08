@@ -21,8 +21,9 @@ export const songStore = {
   list: () => run('readonly', (s) => s.getAll()).then((all) => all.map(({ id, name }) => ({ id, name }))),
   get: (id) => run('readonly', (s) => s.get(id)).then((x) => x && x.blob),
   async add(file) {
-    const id = 'custom:' + Date.now();
-    await run('readwrite', (s) => s.put({ id, name: file.name.replace(/\.[^.]+$/, ''), blob: file }));
+    const id = 'custom:' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    const name = (file.name || '').replace(/\.[^.]+$/, '').trim() || file.name || 'Custom Song';
+    await run('readwrite', (s) => s.put({ id, name, blob: file }));
     return id;
   },
   remove: (id) => run('readwrite', (s) => s.delete(id)),

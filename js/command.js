@@ -115,7 +115,7 @@ export class FleetCommand {
       for (let tries = 0; tries < 500; tries++) {
         const r = a + Math.floor(Math.random() * (HALF - f.len + 1)), c = Math.floor(Math.random() * COLS);
         if (this._fits(f.len, r, c, null)) {
-          const s = { side, key: f.key, len: f.len, r, c, hits: new Set(), sunk: false, acted: false, spec: SPECS[f.key],
+          const s = { side, key: f.key, len: f.len, r, c, hits: new Set(), fires: [], sunk: false, acted: false, spec: SPECS[f.key],
             name: NAVIES[this.navy[side]].ships[f.key], planes: f.key === 'carrier' ? SPECS.carrier.planes : 0 };
           s.model = createPieceModel(f.key, f.len, this.navy[side]);
           s.model.rotation.order = 'YXZ';
@@ -129,17 +129,33 @@ export class FleetCommand {
       }
     }
   }
-  _place(s) { const p = cellPos(s.r + (s.len - 1) / 2, s.c); s.model.position.set(p.x, s.model.userData.baseY ?? 0, p.z); }
+  _place(s) { const p = cellPos(s.r + (s.len - 1) / 2, s.c); s.model.position.set(p.x, s.model.userData.baseY ?? 0, p.z); this._syncFires(s); }
+  _syncFires(s) {
+    if (!s.fires?.length) return;
+    for (const { emitter, idx } of s.fires) {
+      emitter.pos.set(s.model.position.x, 0.3, s.model.position.z - (s.len - 1) / 2 + idx);
+      emitter.alive = s.model.visible;
+    }
+  }
   cells(s, r = s.r, c = s.c) { const out = []; for (let i = 0; i < s.len; i++) out.push([r + i, c]); return out; }
-  _fits(len, r, c, self) {
+  _fits(len, r, c, self, ignoreUnspottedFor = null) {
     if (r < 0 || c < 0 || c >= COLS || r + len - 1 >= ROWS) return false;
     for (const o of this.ships) {
       if (o === self || o.c !== c) continue;
+      if (ignoreUnspottedFor && o.side !== ignoreUnspottedFor && !this.spotted(ignoreUnspottedFor, o)) continue;
       if (r <= o.r + o.len - 1 && o.r <= r + len - 1) return false;
     }
     return true;
   }
-  shipAt(r, c, side = null) { return this.ships.find((s) => (!side || s.side === side) && s.c === c && r >= s.r && r < s.r + s.len); }
+  shipAt(r, c, side = null, includeSunk = false) { return this.ships.find((s) => (includeSunk || !s.sunk) && (!side || s.side === side) && s.c === c && r >= s.r && r < s.r + s.len); }
+  _isBlockedTarget(r, c) {
+    if (this.shipAt(r, c, 'me', true)) return true;
+    const sunkEnemy = this.shipAt(r, c, 'ai', true);
+    if (sunkEnemy?.sunk) return true;
+    const liveEnemy = this.shipAt(r, c, 'ai');
+    if (liveEnemy && this.spotted('me', liveEnemy) && liveEnemy.hits.has(r - liveEnemy.r)) return true;
+    return false;
+  }
   alive(side) { return this.ships.filter((s) => s.side === side && !s.sunk); }
 
   // ---------- Fog of war ----------
@@ -199,22 +215,52 @@ export class FleetCommand {
   moveTargets(s) {
     const out = new Map();
     const R = s.spec.move;
-    for (let dr = -R; dr <= R; dr++) for (let dc = -R; dc <= R; dc++) {
-      if (Math.abs(dr) + Math.abs(dc) > R || (!dr && !dc)) continue;
-      const r = s.r + dr, c = s.c + dc;
-      if (!this._fits(s.len, r, c, s)) continue;
-      // a path must exist: check intermediate column positions are clear (simple straight-line rule)
-      let ok = true;
-      const steps = Math.abs(dr) + Math.abs(dc);
-      for (let i = 1; i < steps && ok; i++) {
-        const k = i / steps;
-        ok = this._fits(s.len, s.r + Math.round(dr * k), s.c + Math.round(dc * k), s);
+    const visited = new Set([key(s.r, s.c)]);
+    const queue = [[s.r, s.c, 0]];
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    while (queue.length) {
+      const [cr, cc, d] = queue.shift();
+      if (d > 0) {
+        const bow = s.side === 'me' ? [cr, cc] : [cr + s.len - 1, cc];
+        out.set(key(bow[0], bow[1]), [cr, cc]);
       }
-      if (!ok) continue;
-      const bow = s.side === 'me' ? [r, c] : [r + s.len - 1, c];
-      out.set(key(bow[0], bow[1]), [r, c]);
+      if (d >= R) continue;
+      for (const [dr, dc] of dirs) {
+        const nr = cr + dr, nc = cc + dc, nk = key(nr, nc);
+        if (visited.has(nk) || !this._fits(s.len, nr, nc, s, s.side)) continue;
+        visited.add(nk);
+        queue.push([nr, nc, d + 1]);
+      }
     }
     return out;
+  }
+  _resolveMoveDest(s, tr, tc) {
+    if (this._fits(s.len, tr, tc, s)) return { r: tr, c: tc, contact: false };
+    // Destination is blocked by an unspotted enemy ship; stop at the furthest clear step along the shortest path.
+    const startK = key(s.r, s.c), targetK = key(tr, tc);
+    const parent = new Map([[startK, null]]);
+    const queue = [[s.r, s.c, 0]];
+    const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+    while (queue.length) {
+      const [cr, cc, d] = queue.shift();
+      if (d >= s.spec.move) continue;
+      for (const [dr, dc] of dirs) {
+        const nr = cr + dr, nc = cc + dc, nk = key(nr, nc);
+        if (parent.has(nk) || !this._fits(s.len, nr, nc, s, s.side)) continue;
+        parent.set(nk, [cr, cc]);
+        if (nk === targetK) break;
+        queue.push([nr, nc, d + 1]);
+      }
+    }
+    const path = [];
+    let cur = [tr, tc];
+    while (cur && key(cur[0], cur[1]) !== startK) { path.unshift(cur); cur = parent.get(key(cur[0], cur[1])); }
+    let last = [s.r, s.c];
+    for (const step of path) {
+      if (!this._fits(s.len, step[0], step[1], s)) return { r: last[0], c: last[1], contact: true };
+      last = step;
+    }
+    return { r: last[0], c: last[1], contact: true };
   }
   inRange(s, r, c) { return this.cells(s).some((sc) => cheb(sc, [r, c]) <= s.spec.range); }
 
@@ -229,9 +275,19 @@ export class FleetCommand {
       if (t) return this._order(this.sel, () => this.move(this.sel, t[0], t[1]));
     }
     if (this.mode === 'fire' && this.sel && !own && this.inRange(this.sel, r, c)) {
+      if (this._isBlockedTarget(r, c)) {
+        const sunkEnemy = this.shipAt(r, c, 'ai', true);
+        this.x.ui.toast(sunkEnemy?.sunk ? 'ALREADY SUNK' : 'SECTION ALREADY DAMAGED', '#9fd0ff', 1200);
+        return;
+      }
       return this._order(this.sel, () => this.gunFire(this.sel, r, c));
     }
     if (this.mode === 'raid' && this.sel && !own) {
+      if (this._isBlockedTarget(r, c)) {
+        const sunkEnemy = this.shipAt(r, c, 'ai', true);
+        this.x.ui.toast(sunkEnemy?.sunk ? 'ALREADY SUNK' : 'SECTION ALREADY DAMAGED', '#9fd0ff', 1200);
+        return;
+      }
       const n = Math.min(3, this.sel.planes);
       const i = this.raid.findIndex(([a, b]) => a === r && b === c);
       if (i >= 0) this.raid.splice(i, 1); else this.raid.push([r, c]);
@@ -254,25 +310,42 @@ export class FleetCommand {
     if (this.phase !== 'battle') return;
     const next = this.alive('me').filter((x) => !x.acted).sort((a, b) => ORDER.indexOf(a.key) - ORDER.indexOf(b.key))[0];
     if (next) this.select(next);
-    else { this.sel = null; this._refresh(); this.x.ui.setStatus('YOUR TURN', 'All ships have their orders. Ending turn...', 'mine'); await this.x.sleep(900); if (this.turn === 'me' && !this.busy) this.endTurn(); }
+    else { const turnNo = this.turnNo; this.sel = null; this._refresh(); this.x.ui.setStatus('YOUR TURN', 'All ships have their orders. Ending turn...', 'mine'); await this.x.sleep(900); if (this.phase === 'battle' && this.turn === 'me' && this.turnNo === turnNo && !this.busy) this.endTurn(); }
   }
 
   // ---------- Actions ----------
   move(s, r, c) {
+    const dest = this._resolveMoveDest(s, r, c);
     return new Promise((resolve) => {
+      const wasSpotted = s.side === 'me' || this.spotted('me', s);
       const from = s.model.position.clone();
-      s.r = r; s.c = c;
-      const p = cellPos(r + (s.len - 1) / 2, c);
+      s.r = dest.r; s.c = dest.c;
+      const nowSpotted = s.side === 'me' || this.spotted('me', s);
+      const p = cellPos(dest.r + (s.len - 1) / 2, dest.c);
       const to = new THREE.Vector3(p.x, from.y, p.z);
-      const dur = 0.5 + from.distanceTo(to) * 0.25;
+      const dist = from.distanceTo(to);
+      if (dist < 0.01) {
+        if (dest.contact && s.side === 'me') this.x.ui.toast('CONTACT AHEAD!', '#ffcf6b', 1600);
+        this._refresh();
+        resolve();
+        return;
+      }
+      const dur = 0.5 + dist * 0.25;
       let t = 0;
-      this.x.fx.foam(from, 1.2, 2);
+      if (wasSpotted) this.x.fx.foam(from, 1.2, 2);
       this.x.animations.push((dt) => {
         t += dt / dur;
         const k = t >= 1 ? 1 : t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
         s.model.position.x = from.x + (to.x - from.x) * k;
         s.model.position.z = from.z + (to.z - from.z) * k;
-        if (t >= 1) { this._refresh(); resolve(); return true; }
+        this._syncFires(s);
+        if (t >= 1) {
+          if (nowSpotted && !wasSpotted) this.x.fx.foam(to, 1.2, 2);
+          if (dest.contact && s.side === 'me') this.x.ui.toast('CONTACT AHEAD!', '#ffcf6b', 1600);
+          this._refresh();
+          resolve();
+          return true;
+        }
         return false;
       });
     });
@@ -308,19 +381,34 @@ export class FleetCommand {
       if (res.fresh) {
         const idx = res.r - t.r;
         damagePiece(t.model, t.side === 'me' ? t.len - 1 - idx : idx, t.len);
-        fx.addFire({ x: p.x, y: 0.3, z: p.z }, 0.8);
+        const emitter = fx.addFire({ x: p.x, y: 0.3, z: p.z }, 0.8);
+        emitter.alive = t.model.visible;
+        t.fires.push({ emitter, idx });
       }
       if (res.sunk) {
         charShip(t.model); t.model.userData.sinking = 0.001;
         setTimeout(() => audio.stinger('sunk'), 300);
         ui.toast(mine ? `YOU SANK ${t.name.toUpperCase()}!` : `${t.name.toUpperCase()} IS SUNK!`, mine ? '#ffb36b' : '#ff5a3c', 2200);
-      } else if (!quiet) ui.toast(mine ? 'HIT!' : `${t.name.toUpperCase()} HIT!`, '#ff6a3a');
+      } else if (!quiet) {
+        ui.toast(res.fresh ? (mine ? 'HIT!' : `${t.name.toUpperCase()} HIT!`) : (mine ? 'ALREADY DAMAGED' : `${t.name.toUpperCase()} HIT!`), '#ff6a3a');
+      }
       if (!this.spotted('me', t)) this._marker(res.r, res.c, true);
-      if (!mine) this.aiMemory = this.aiMemory.filter(([a, b]) => a !== res.r || b !== res.c);
-      if (attacker === 'ai' && !res.sunk) this.aiMemory.push([res.r, res.c]);
+      if (!mine) {
+        this.aiMemory = this.aiMemory.filter(([a, b]) => a !== res.r || b !== res.c);
+        if (res.sunk) {
+          const drop = new Set(this.cells(t).flatMap(([rr, cc]) => [key(rr, cc), key(rr - 1, cc), key(rr + 1, cc)]));
+          this.aiMemory = this.aiMemory.filter(([a, b]) => !drop.has(key(a, b)));
+        } else {
+          for (const nr of [res.r - 1, res.r + 1]) {
+            if (nr < 0 || nr >= ROWS || this.shipAt(nr, res.c, 'ai')) continue;
+            if (!this.aiMemory.some(([a, b]) => a === nr && b === res.c)) this.aiMemory.push([nr, res.c]);
+          }
+        }
+      }
     } else {
       fx.splash(p, 0.8); audio.splash();
       this._marker(res.r, res.c, false);
+      if (!mine) this.aiMemory = this.aiMemory.filter(([a, b]) => a !== res.r || b !== res.c);
       if (!quiet) ui.toast(res.evaded ? 'EVADED!' : res.dived ? 'SUB DIVED!' : mine ? 'MISS' : 'THEY MISSED', '#9fd0ff');
     }
   }
@@ -380,7 +468,12 @@ export class FleetCommand {
       if (this.phase === 'battle') this._impact(carrier.side, res, true);
     }));
     const hits = results.filter((x) => x.hit).length;
-    this.x.ui.toast(`AIR RAID: ${hits} HIT${hits === 1 ? '' : 'S'}`, carrier.side === 'me' ? '#ffb36b' : '#ff5a3c', 1800);
+    const sunkCount = results.filter((x) => x.sunk).length;
+    const shotDown = results.filter((x) => x.shotDown).length;
+    const parts = [`${hits} HIT${hits === 1 ? '' : 'S'}`];
+    if (sunkCount) parts.push(`${sunkCount} SUNK`);
+    if (shotDown) parts.push(`${shotDown} SHOT DOWN`);
+    this.x.ui.toast(`AIR RAID: ${parts.join(', ')}`, carrier.side === 'me' ? '#ffb36b' : '#ff5a3c', 1800);
     this._refresh();
     await this.x.sleep(1200);
     this._checkEnd();
@@ -413,7 +506,9 @@ export class FleetCommand {
       if (s.key === 'carrier') {
         if (s.planes > 0) {
           const n = Math.min(3, s.planes), picks = [];
-          const pool = [...targets.filter(([r, c]) => !this.shipAt(r, c, 'me')?.spec.stealth), ...memory];
+          const seen = new Set();
+          const pool = [...targets.filter(([r, c]) => !this.shipAt(r, c, 'me')?.spec.stealth), ...memory]
+            .filter(([r, c]) => { const k = key(r, c); if (seen.has(k)) return false; seen.add(k); return true; });
           while (picks.length < n && pool.length) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
           while (picks.length < n) {
             const r = HALF + Math.floor(Math.random() * HALF), c = Math.floor(Math.random() * COLS);
@@ -472,7 +567,7 @@ export class FleetCommand {
   _refresh() {
     if (!this.active) return;
     const vis = this.visibleCells('me');
-    for (const s of this.ships) s.model.visible = this.phase === 'over' || this.spotted('me', s);
+    for (const s of this.ships) { s.model.visible = this.phase === 'over' || this.spotted('me', s); this._syncFires(s); }
     for (let i = 0; i < this.clouds.length; i++) this.clouds[i].userData.target = this.phase === 'over' || vis.has(i) ? 0 : i >= HALF * COLS ? 0.45 : 0.7;
     this._refreshTiles();
     this.x.ui.fleet(this);
@@ -489,11 +584,11 @@ export class FleetCommand {
         const h = this.hover && mv.get(key(this.hover[0], this.hover[1]));
         if (h) for (const [r, c] of this.cells(s, h[0], h[1])) tint(r, c, 0x8fe0ff, 0.55);
       } else if (this.mode === 'fire') {
-        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (this.inRange(s, r, c) && !this.shipAt(r, c, 'me')) tint(r, c, 0xff7a30, 0.16);
-        if (this.hover && this.inRange(s, ...this.hover) && !this.shipAt(...this.hover, 'me')) tint(...this.hover, 0xff5a20, 0.6);
+        for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (this.inRange(s, r, c) && !this._isBlockedTarget(r, c)) tint(r, c, 0xff7a30, 0.16);
+        if (this.hover && this.inRange(s, ...this.hover) && !this._isBlockedTarget(...this.hover)) tint(...this.hover, 0xff5a20, 0.6);
       } else if (this.mode === 'raid') {
         for (const [r, c] of this.raid) tint(r, c, 0x55c8ff, 0.65);
-        if (this.hover && !this.shipAt(...this.hover, 'me')) tint(...this.hover, 0x55c8ff, 0.4);
+        if (this.hover && !this._isBlockedTarget(...this.hover)) tint(...this.hover, 0x55c8ff, 0.4);
       }
     }
   }

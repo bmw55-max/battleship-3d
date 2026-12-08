@@ -317,6 +317,188 @@ try {
   })()`), true);
   console.log('1024×320 Fleet Command: ship condition indicators remain visible');
 
+  // Fleet Command: shuffle, begin, HUD layout & camera framing across viewports
+  await click('cmd-shuffle');
+  await click('cmd-begin');
+  await until('window.__battleship.command.phase === "battle" && window.__battleship.command.turn === "me"');
+  await defer(400);
+  const cmdSizes = [[1280, 720], [1024, 640], [900, 590], [800, 560], [1024, 320], [800, 360], [667, 375], [375, 667], [320, 568]];
+  for (const [w, h] of cmdSizes) {
+    await resize(w, h);
+    await defer(250);
+    const check = await run(`(() => {
+      const { camera } = window.__battleship;
+      const blocked = [];
+      for (let r = 0; r < 16; r++) for (let c = 0; c < 10; c++) {
+        const p = new (camera.position.constructor)(-4.5 + c, 0.13, -7.5 + r);
+        p.project(camera);
+        const x = (p.x + 1) * innerWidth / 2, y = (1 - p.y) * innerHeight / 2;
+        if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) { blocked.push(r + ',' + c + ':OFFSCREEN'); continue; }
+        const el = document.elementFromPoint(x, y);
+        if (el?.id !== 'scene') blocked.push(r + ',' + c + ':' + (el?.closest('[id]')?.id || el?.tagName));
+      }
+      const hudEls = ['#cmd-panel', '#btn-music', '#btn-mute', '#btn-fleets', '#status-bar', '#my-fleet-panel', '#enemy-fleet-panel']
+        .map(s => [s, document.querySelector(s)])
+        .filter(([, el]) => el && getComputedStyle(el).display !== 'none' && !el.classList.contains('hidden') && el.getBoundingClientRect().width > 0)
+        .map(([s, el]) => [s, el.getBoundingClientRect()]);
+      const overlaps = [];
+      for (let i = 0; i < hudEls.length; i++) for (let j = i + 1; j < hudEls.length; j++) {
+        const [a, ra] = hudEls[i], [b, rb] = hudEls[j];
+        if (Math.max(ra.left, rb.left) < Math.min(ra.right, rb.right) && Math.max(ra.top, rb.top) < Math.min(ra.bottom, rb.bottom)) {
+          overlaps.push(a + '<->' + b);
+        }
+      }
+      return { blocked, overlaps };
+    })()`);
+    assert.deepEqual(check.blocked, [], `Fleet Command ${w}×${h} tiles blocked`);
+    assert.deepEqual(check.overlaps, [], `Fleet Command ${w}×${h} HUD overlaps`);
+    if (w === 800 && h === 560) {
+      await until('!document.querySelector("#toast").classList.contains("show")');
+      await snap('command-desktop-800x560');
+    }
+    if (w === 1024 && h === 320) {
+      await snap('command-short-1024x320');
+      await click('btn-music');
+      await defer(150);
+      const panelBounds = await run(`(() => {
+        const r = document.getElementById('music-panel').getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, h: innerHeight };
+      })()`);
+      assert.ok(panelBounds.top >= 0 && panelBounds.bottom <= panelBounds.h, `1024×320 music panel clipped: ${JSON.stringify(panelBounds)}`);
+      await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' });
+      assert.equal(await run('document.getElementById("music-panel").classList.contains("hidden")'), true);
+    }
+    if (w === 375 && h === 667) {
+      await snap('command-mobile-375x667');
+      await click('btn-fleets');
+      assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
+      await mouse(188, 340);
+      assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
+    }
+  }
+  console.log(`Fleet Command: all 160 tiles clear and zero HUD overlaps at ${describeSizes(cmdSizes)}`);
+
+  // Fleet Command: gameplay mechanics, fog of war, movement, capabilities, AI memory
+  await resize(1280, 720);
+  await defer(300);
+  // Click ship in fleet list selects it
+  await run('document.querySelector("#my-fleet-list li[data-ship=carrier]").click()');
+  assert.equal(await run('window.__battleship.command.sel?.key'), 'carrier');
+  // Middle click does not act
+  const carrierActedBefore = await run('window.__battleship.command.sel.acted');
+  await mouse(640, 360, 'middle');
+  assert.equal(await run('window.__battleship.command.sel.acted'), carrierActedBefore);
+  // Clicking outside open music panel closes panel without issuing a board order
+  await click('btn-music');
+  await defer(150);
+  assert.equal(await run('document.getElementById("music-panel").classList.contains("hidden")'), false);
+  await mouse(640, 360, 'left');
+  assert.equal(await run('document.getElementById("music-panel").classList.contains("hidden")'), true);
+  assert.equal(await run('window.__battleship.command.raid.length'), 0);
+
+  // Verify fog of war, stealth sub, moveTargets not leaking hidden enemies, moving fires, and AI memory
+  const mechanics = await run(`(async () => {
+    const cmd = window.__battleship.command;
+    const sub = cmd.ships.find(s => s.side === 'ai' && s.key === 'submarine');
+    const divRes = cmd.resolveShot('me', sub.r, sub.c, { plane: true });
+    // Put an unspotted enemy right 2 squares ahead of player submarine and verify moveTargets doesn't leak it
+    const mySub = cmd.ships.find(s => s.side === 'me' && s.key === 'submarine');
+    const hiddenEnemy = cmd.ships.find(s => s.side === 'ai' && s.key === 'destroyer');
+    // Move everyone clear first
+    cmd.ships.filter(s => s.side === 'me' && s !== mySub).forEach((s, i) => { s.r = 11; s.c = i * 2; cmd._place(s); });
+    cmd.ships.filter(s => s.side === 'ai' && s !== hiddenEnemy).forEach((s, i) => { s.r = 0; s.c = i * 2; cmd._place(s); });
+    mySub.r = 8; mySub.c = 5; cmd._place(mySub);
+    hiddenEnemy.r = 5; hiddenEnemy.c = 5; cmd._place(hiddenEnemy);
+    cmd._refresh();
+    const hiddenNotSpotted = !cmd.spotted('me', hiddenEnemy);
+    const mvKeys = [...cmd.moveTargets(mySub).keys()];
+    const noLeak = mvKeys.includes(6 * 10 + 5); // bow at row 6 (2 squares ahead) must still be offered!
+    // Damage mySub and move it 1 square right, verify fire emitter moves with it
+    const hitRes = cmd.resolveShot('ai', mySub.r, mySub.c);
+    cmd._impact('ai', hitRes, true);
+    const fireBeforeX = mySub.fires[0]?.emitter.pos.x;
+    const aiMemHasAdj = cmd.aiMemory.some(([r, c]) => (r === mySub.r - 1 || r === mySub.r + 1) && c === mySub.c)
+      && !cmd.aiMemory.some(([r, c]) => r === mySub.r && c === mySub.c);
+    await cmd.move(mySub, mySub.r, mySub.c + 1);
+    const fireAfterX = mySub.fires[0]?.emitter.pos.x;
+    const fireMoved = Math.abs((fireAfterX - fireBeforeX) - 1) < 0.05;
+    // Verify AI memory prunes misses
+    const missCell = cmd.aiMemory[0];
+    if (missCell) cmd._impact('ai', { r: missCell[0], c: missCell[1], hit: false }, true);
+    const missPruned = !missCell || !cmd.aiMemory.some(([r, c]) => r === missCell[0] && c === missCell[1]);
+    return { dived: !!divRes.dived, hiddenNotSpotted, noLeak, aiMemHasAdj, fireMoved, missPruned };
+  })()`);
+  assert.deepEqual(mechanics, { dived: true, hiddenNotSpotted: true, noLeak: true, aiMemHasAdj: true, fireMoved: true, missPruned: true });
+  // End turn and verify AI completes its turn cleanly and returns control
+  await click('cmd-end');
+  await until('window.__battleship.command.turn === "me" && !window.__battleship.command.busy');
+  console.log('Fleet Command: fleet list selection, fog of war, stealth sub, moving fires, AI memory, and turn handoff verified');
+
+  // Music modes: theme switching, valid custom audio upload & deletion, invalid file rejection
+  await click('btn-music');
+  await defer(150);
+  await run('document.querySelector("#song-list li[data-id=march] button.pick").click()');
+  await defer(150);
+  assert.equal(await run('window.__battleship.audio.song?.id'), 'march');
+  assert.equal(await run('document.getElementById("song-name").textContent'), 'Dive Bomber March');
+  assert.equal(await run('localStorage.getItem("battleship-song")'), 'march');
+  // Upload valid minimal WAV file via #song-file
+  const uploadOk = await run(`(async () => {
+    const before = document.querySelectorAll('#song-list li[data-id^="custom:"]').length;
+    const buf = new ArrayBuffer(44 + 800);
+    const v = new DataView(buf);
+    const str = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+    str(0, 'RIFF'); v.setUint32(4, 36 + 800, true); str(8, 'WAVE'); str(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+    v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    str(36, 'data'); v.setUint32(40, 800, true);
+    new Uint8Array(buf, 44).fill(128);
+    const file = new File([buf], 'Test Anthem Very Long Track Name For Truncation Check.wav', { type: 'audio/wav' });
+    const dt = new DataTransfer(); dt.items.add(file);
+    const input = document.getElementById('song-file');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change'));
+    for (let i = 0; i < 40; i++) {
+      if (document.querySelectorAll('#song-list li[data-id^="custom:"]').length > before && window.__battleship.audio.song === null) return true;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return false;
+  })()`);
+  assert.equal(uploadOk, true, 'Valid custom WAV upload should be added and selected');
+  assert.equal(await run('window.__battleship.audio.song'), null);
+  await snap('music-custom-track');
+  // Verify long custom track name on #btn-music does not overlap #cmd-panel at 800×560
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' });
+  await resize(800, 560);
+  await defer(200);
+  const customOverlap = await run(`(() => {
+    const a = document.getElementById('btn-music').getBoundingClientRect();
+    const b = document.getElementById('cmd-panel').getBoundingClientRect();
+    return Math.max(a.left, b.left) < Math.min(a.right, b.right) && Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom);
+  })()`);
+  assert.equal(customOverlap, false, 'Long custom track name on #btn-music must not overlap #cmd-panel at 800×560');
+  await resize(1280, 720);
+  await click('btn-music');
+  await defer(150);
+  // Upload invalid file -> should reject with toast and NOT add another custom song
+  const customCountBefore = await run('document.querySelectorAll("#song-list li[data-id^=\'custom:\']").length');
+  await run(`(async () => {
+    const bad = new File(['not audio data'], 'broken.mp3', { type: 'audio/mpeg' });
+    const dt = new DataTransfer(); dt.items.add(bad);
+    const input = document.getElementById('song-file');
+    input.files = dt.files;
+    input.dispatchEvent(new Event('change'));
+    await new Promise(r => setTimeout(r, 400));
+  })()`);
+  assert.equal(await run('document.querySelectorAll("#song-list li[data-id^=\'custom:\']").length'), customCountBefore);
+  assert.match(await run('document.getElementById("toast").textContent'), /UNSUPPORTED AUDIO FILE/);
+  // Delete the uploaded custom song -> falls back cleanly to Battle Stations
+  await run('document.querySelector("#song-list li.selected button.del").click()');
+  await until(`window.__battleship.audio.song?.id === "battle" && document.querySelectorAll("#song-list li[data-id^='custom:']").length === ${customCountBefore - 1}`);
+  console.log('Music modes: theme switching, custom audio upload/delete, invalid file rejection, and panel bounds verified');
+
   assert.deepEqual(errors, []);
   console.log('No uncaught browser errors');
 } finally {
