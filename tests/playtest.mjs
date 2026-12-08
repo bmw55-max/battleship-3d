@@ -86,6 +86,11 @@ function blockedTiles(name) {
 }
 async function resize(width, height) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+  await until(`(() => {
+    const canvas = document.querySelector('#scene')?.getBoundingClientRect();
+    return innerWidth === ${width} && innerHeight === ${height} &&
+      (!canvas || (canvas.width === innerWidth && canvas.height === innerHeight));
+  })()`);
 }
 async function setup(width, height) {
   await resize(width, height);
@@ -126,11 +131,6 @@ const describeSizes = (sizes) => sizes.map(([w, h]) => `${w}×${h}`).join(', ');
 async function checkBoardSizes(name, sizes, withFleetLists = false) {
   for (const [width, height] of sizes) {
     await resize(width, height);
-    await until(`(() => {
-      const canvas = document.querySelector('#scene').getBoundingClientRect();
-      return innerWidth === ${width} && innerHeight === ${height} &&
-        canvas.width === innerWidth && canvas.height === innerHeight;
-    })()`);
     assert.deepEqual(await blockedTiles(name), [], `${width}×${height} ${name} tiles blocked`);
     assert.deepEqual(await run(overlappingAudio), [], `${width}×${height} controls overlap audio`);
     if (withFleetLists) {
