@@ -4,7 +4,8 @@ import { FLEET, createPieceModel, makeGhost, charShip, damagePiece, createBomb, 
 import { LAND_H, LAND_UNITS, LOCATIONS, battleQuota, genIsland, loadFront, saveFront } from './campaign.js';
 import { NAVIES, otherNavy, flagURL } from './navies.js';
 import { Effects } from './effects.js';
-import { AudioEngine } from './audio.js';
+import { AudioEngine, SONGS } from './audio.js';
+import { songStore } from './songstore.js';
 import { AI } from './ai.js';
 import { Net } from './net.js';
 
@@ -1015,8 +1016,59 @@ $('btn-view-enemy').onclick = () => moveCamera('enemy', 0.9);
 $('btn-mute').onclick = () => {
   audio.init();
   const muted = audio.toggleMute();
-  $('btn-mute').innerHTML = muted ? '&#9835; OFF' : '&#9835; ON';
+  $('btn-mute').innerHTML = muted ? '&#128263; OFF' : '&#128264; ON';
 };
+
+// ---------------- Music picker ----------------
+const SONG_KEY = 'battleship-song';
+let currentSong = localStorage.getItem(SONG_KEY) || SONGS[0].id;
+async function customSongs() { try { return await songStore.list(); } catch (_) { return []; } }
+async function renderSongs() {
+  const list = [...SONGS.map(({ id, name }) => ({ id, name })), ...(await customSongs())];
+  $('song-list').innerHTML = list.map((x) => `<li class="${x.id === currentSong ? 'selected' : ''}" data-id="${x.id}">
+    <button class="pick">${x.id === currentSong ? '&#9654; ' : ''}${escapeHtml(x.name)}${x.id.startsWith('custom:') ? '<small>your song</small>' : ''}</button>
+    ${x.id.startsWith('custom:') ? '<button class="del" title="Remove">&#10005;</button>' : ''}</li>`).join('');
+  const cur = list.find((x) => x.id === currentSong);
+  $('song-name').textContent = cur ? cur.name : SONGS[0].name;
+}
+const escapeHtml = (t) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);
+async function selectSong(id) {
+  audio.init();
+  if (id.startsWith('custom:')) {
+    const blob = await songStore.get(id).catch(() => null);
+    if (!blob) return selectSong(SONGS[0].id);
+    audio.playCustom(blob);
+  } else audio.setSong(id);
+  currentSong = id;
+  localStorage.setItem(SONG_KEY, id);
+  renderSongs();
+}
+$('btn-music').onclick = () => { $('music-panel').classList.toggle('hidden'); renderSongs(); };
+$('song-list').onclick = async (e) => {
+  const li = e.target.closest('li'); if (!li) return;
+  const id = li.dataset.id;
+  if (e.target.closest('.del')) {
+    await songStore.remove(id);
+    if (id === currentSong) return selectSong(SONGS[0].id);
+    return renderSongs();
+  }
+  selectSong(id);
+};
+$('song-file').onchange = async (e) => {
+  const file = e.target.files[0]; e.target.value = '';
+  if (!file) return;
+  try { selectSong(await songStore.add(file)); } catch (_) { toast('COULD NOT SAVE SONG', '#aaa'); }
+};
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#music-panel, #btn-music')) $('music-panel').classList.add('hidden');
+});
+(async () => {
+  if (currentSong.startsWith('custom:')) {
+    const blob = await songStore.get(currentSong).catch(() => null);
+    if (blob) audio.playCustom(blob); else currentSong = SONGS[0].id;
+  } else audio.setSong(currentSong);
+  renderSongs();
+})();
 
 // ---------------- Main loop ----------------
 const clock = new THREE.Clock();
@@ -1133,4 +1185,4 @@ if (joinParam) {
   $('join-code').value = joinParam.toUpperCase().slice(0, 4);
   joinGame();
 }
-window.__battleship = { S, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };
+window.__battleship = { S, audio, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };

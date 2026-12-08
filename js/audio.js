@@ -1,23 +1,53 @@
 // All music and sound effects are synthesized with the Web Audio API (no audio files needed).
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
-// D minor epic progression: Dm - Bb - Gm - A  (MIDI roots)
-const PROGRESSION = [
-  { root: 38, chord: [62, 65, 69] }, // Dm
-  { root: 34, chord: [62, 65, 70] }, // Bb
-  { root: 31, chord: [62, 67, 70] }, // Gm
-  { root: 33, chord: [61, 64, 69] }, // A
-];
-// Heroic horn melody over 8 bars (beat offsets, midi, length in beats)
-const MELODY = [
-  [0, 74, 1.5], [1.5, 76, 0.5], [2, 77, 2],
-  [4, 77, 1.5], [5.5, 76, 0.5], [6, 74, 2],
-  [8, 74, 1], [9, 79, 1], [10, 77, 1], [11, 76, 1],
-  [12, 73, 3], [15, 76, 1],
-  [16, 74, 1.5], [17.5, 76, 0.5], [18, 77, 2],
-  [20, 82, 1.5], [21.5, 81, 0.5], [22, 79, 2],
-  [24, 77, 1], [25, 79, 1], [26, 76, 1], [27, 73, 1],
-  [28, 74, 4],
+// Songs are plain data: add a new entry here to add a new synthesized song.
+// progression: one chord per bar (root = bass MIDI note, chord = pad notes); melody: [beat, midi, beats] over 8 bars.
+export const SONGS = [
+  {
+    id: 'battle', name: 'Battle Stations', bpm: 96, horn: 1,
+    progression: [{ root: 38, chord: [62, 65, 69] }, { root: 34, chord: [62, 65, 70] }, { root: 31, chord: [62, 67, 70] }, { root: 33, chord: [61, 64, 69] }],
+    melody: [
+      [0, 74, 1.5], [1.5, 76, 0.5], [2, 77, 2], [4, 77, 1.5], [5.5, 76, 0.5], [6, 74, 2],
+      [8, 74, 1], [9, 79, 1], [10, 77, 1], [11, 76, 1], [12, 73, 3], [15, 76, 1],
+      [16, 74, 1.5], [17.5, 76, 0.5], [18, 77, 2], [20, 82, 1.5], [21.5, 81, 0.5], [22, 79, 2],
+      [24, 77, 1], [25, 79, 1], [26, 76, 1], [27, 73, 1], [28, 74, 4],
+    ],
+    bass: [0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15], bassLen: 0.22,
+    taiko: [0, 8], taikoOff: [6, 14], taikoPitch: 58, roll: true, snare: [4, 12],
+  },
+  {
+    id: 'march', name: 'Dive Bomber March', bpm: 124, horn: 1,
+    progression: [{ root: 31, chord: [62, 67, 70] }, { root: 27, chord: [63, 67, 70] }, { root: 36, chord: [63, 67, 72] }, { root: 38, chord: [62, 66, 69] }],
+    melody: [
+      [0, 67, 0.75], [0.75, 67, 0.25], [1, 70, 1], [2, 74, 1.5], [3.5, 72, 0.5], [4, 70, 1], [5, 67, 1], [6, 72, 2],
+      [8, 72, 0.75], [8.75, 72, 0.25], [9, 75, 1], [10, 74, 1], [11, 72, 1], [12, 74, 3], [15, 66, 1],
+      [16, 67, 0.75], [16.75, 67, 0.25], [17, 70, 1], [18, 74, 1.5], [19.5, 75, 0.5], [20, 79, 2], [22, 75, 1], [23, 74, 1],
+      [24, 72, 1], [25, 70, 1], [26, 67, 1], [27, 63, 1], [28, 69, 2], [30, 66, 2],
+    ],
+    bass: [0, 4, 8, 12], bassOct: [2, 6, 10, 14], bassLen: 0.3,
+    taiko: [0, 8], taikoOff: [], taikoPitch: 62, roll: true, snare: [4, 12, 13, 14, 15], snareRoll: true,
+  },
+  {
+    id: 'dawn', name: 'Pacific Dawn', bpm: 72, horn: 0.75,
+    progression: [{ root: 29, chord: [65, 69, 72] }, { root: 26, chord: [62, 65, 69] }, { root: 34, chord: [62, 65, 70] }, { root: 36, chord: [64, 67, 72] }],
+    melody: [
+      [0, 72, 2], [2, 74, 1], [3, 76, 1], [4, 77, 3], [7, 76, 1], [8, 74, 2], [10, 72, 1], [11, 70, 1], [12, 72, 4],
+      [16, 72, 2], [18, 77, 1], [19, 79, 1], [20, 81, 3], [23, 79, 1], [24, 77, 2], [26, 74, 1], [27, 76, 1], [28, 76, 2], [30, 79, 2],
+    ],
+    bass: [0, 8], bassLen: 1.6,
+    taiko: [0], taikoOff: [10], taikoPitch: 54, roll: false, snare: [],
+  },
+  {
+    id: 'silent', name: 'Silent Service', bpm: 64, horn: 0.6,
+    progression: [{ root: 28, chord: [64, 67, 71] }, { root: 24, chord: [64, 67, 72] }, { root: 33, chord: [64, 69, 72] }, { root: 35, chord: [63, 66, 71] }],
+    melody: [
+      [0, 64, 3], [3, 67, 1], [4, 72, 4], [8, 71, 2], [10, 69, 2], [12, 71, 4],
+      [16, 76, 3], [19, 74, 1], [20, 72, 4], [24, 69, 2], [26, 72, 2], [28, 71, 4],
+    ],
+    bass: [0, 6, 8], bassLen: 0.9,
+    taiko: [0], taikoOff: [], taikoPitch: 44, roll: false, snare: [], ping: true,
+  },
 ];
 
 export class AudioEngine {
@@ -25,11 +55,49 @@ export class AudioEngine {
     this.ctx = null;
     this.muted = false;
     this.intensity = 0; // 0 = menu, 1 = battle
-    this.bpm = 96;
+    this.song = SONGS[0];
+    this.bpm = this.song.bpm;
+    this.customEl = null;
+    this.pendingCustom = null;
+  }
+
+  // Switch to a built-in song by id.
+  setSong(id) {
+    const song = SONGS.find((x) => x.id === id) || SONGS[0];
+    this._stopCustom();
+    this.song = song;
+    this.bpm = song.bpm;
+    if (!this.ctx) return;
+    this.beatDur = 60 / this.bpm;
+    this.step = Math.ceil(this.step / 16) * 16;
+    this.nextStep = Math.max(this.nextStep, this.ctx.currentTime + 0.05);
+    this.music.gain.setTargetAtTime(0.55, this.ctx.currentTime, 0.3);
+  }
+
+  // Play the player's own audio file (a Blob) on loop instead of the synthesized music.
+  playCustom(blob) {
+    this._stopCustom();
+    this.song = null;
+    if (!this.ctx) { this.pendingCustom = blob; return; }
+    const el = new Audio(URL.createObjectURL(blob));
+    el.loop = true;
+    const src = this.ctx.createMediaElementSource(el);
+    const g = this.ctx.createGain(); g.gain.value = 0.7;
+    src.connect(g).connect(this.master);
+    this.customEl = el;
+    el.play().catch(() => { this.pendingCustom = blob; });
+  }
+  _stopCustom() {
+    this.pendingCustom = null;
+    if (this.customEl) { this.customEl.pause(); URL.revokeObjectURL(this.customEl.src); this.customEl = null; }
   }
 
   init() {
-    if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
+    if (this.ctx) {
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+      if (this.pendingCustom) this.playCustom(this.pendingCustom);
+      return;
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return;
     const ctx = (this.ctx = new AC());
@@ -60,6 +128,7 @@ export class AudioEngine {
     this.noiseBuf = this._noise(2);
     this.setIntensity(this.intensity, true);
     this._startScheduler();
+    if (this.pendingCustom) this.playCustom(this.pendingCustom);
   }
 
   _impulse(seconds, decay) {
@@ -114,33 +183,38 @@ export class AudioEngine {
   }
 
   _scheduleStep(step, t) {
-    const stepsPerBar = 16;
-    const bar = Math.floor(step / stepsPerBar);
-    const s = step % stepsPerBar;
-    const chord = PROGRESSION[bar % 4];
+    const song = this.song;
+    if (!song) return;
+    const bar = Math.floor(step / 16);
+    const s = step % 16;
+    const chord = song.progression[bar % song.progression.length];
     const beat = this.beatDur;
 
     // Pad: sustained detuned strings every bar
-    if (s === 0) for (const n of chord.chord) this._string(NOTE(n), t, beat * 4.05);
-    if (s === 0) this._string(NOTE(chord.root + 12), t, beat * 4.05, 0.6);
-
-    // Galloping bass ostinato: x-xx x-xx ...
-    if ([0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15].includes(s)) {
-      const accent = s % 4 === 0 ? 1 : 0.65;
-      this._bass(NOTE(chord.root), t, beat * 0.22, accent);
+    if (s === 0) {
+      for (const n of chord.chord) this._string(NOTE(n), t, beat * 4.05);
+      this._string(NOTE(chord.root + 12), t, beat * 4.05, 0.6);
     }
+    if (song.bass.includes(s)) this._bass(NOTE(chord.root), t, beat * song.bassLen, s % 4 === 0 ? 1 : 0.65);
+    if (song.bassOct && song.bassOct.includes(s)) this._bass(NOTE(chord.root + 12), t, beat * song.bassLen, 0.55);
 
-    // Drums: taiko on 1 and 3, roll at end of every 4 bars
-    if (s === 0 || s === 8) this._taiko(t, s === 0 ? 1 : 0.75, 58);
-    if (s === 6 || s === 14) this._taiko(t, 0.45, 72);
-    if (bar % 4 === 3 && s >= 12) this._taiko(t, 0.5 + (s - 12) * 0.12, 64 + (s - 12) * 4);
+    if (song.taiko.includes(s)) this._taiko(t, s === 0 ? 1 : 0.75, song.taikoPitch);
+    if (song.taikoOff.includes(s)) this._taiko(t, 0.45, song.taikoPitch + 14);
+    if (song.roll && bar % 4 === 3 && s >= 12) this._taiko(t, 0.5 + (s - 12) * 0.12, song.taikoPitch + 6 + (s - 12) * 4);
 
-    // Percussive snare-ish ticks in battle
-    if (s === 4 || s === 12) this._snare(t);
+    if (song.snare.includes(s) && (!song.snareRoll || s < 13 || bar % 2 === 1)) this._snare(t);
+    if (song.ping && s === 0 && bar % 2 === 0) this._ping(t);
 
-    // Horn melody (8 bars loop)
     const beatPos = (bar % 8) * 4 + s / 4;
-    for (const [b, n, len] of MELODY) if (Math.abs(b - beatPos) < 1e-6) this._horn(NOTE(n), t, len * beat);
+    for (const [b, n, len] of song.melody) if (Math.abs(b - beatPos) < 1e-6) this._horn(NOTE(n), t, len * beat, song.horn);
+  }
+
+  _ping(t) {
+    const ctx = this.ctx;
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = 1480;
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + 2.2);
+    o.connect(g).connect(this.layers.pad);
+    o.start(t); o.stop(t + 2.3);
   }
 
   _string(freq, t, dur, vol = 1) {
@@ -192,14 +266,14 @@ export class AudioEngine {
     n.connect(f).connect(g).connect(this.layers.perc); n.start(t, Math.random()); n.stop(t + 0.2);
   }
 
-  _horn(freq, t, dur) {
+  _horn(freq, t, dur, vol = 1) {
     const ctx = this.ctx;
     const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = 1;
     f.frequency.setValueAtTime(400, t); f.frequency.linearRampToValueAtTime(1800, t + 0.12);
     f.frequency.linearRampToValueAtTime(1200, t + dur);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18, t + 0.08);
-    g.gain.setValueAtTime(0.16, t + Math.max(0.1, dur - 0.1)); g.gain.linearRampToValueAtTime(0, t + dur);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.18 * vol, t + 0.08);
+    g.gain.setValueAtTime(0.16 * vol, t + Math.max(0.1, dur - 0.1)); g.gain.linearRampToValueAtTime(0, t + dur);
     f.connect(g).connect(this.layers.horn);
     const vib = ctx.createOscillator(); vib.frequency.value = 5; const vg = ctx.createGain(); vg.gain.value = 4;
     vib.connect(vg);

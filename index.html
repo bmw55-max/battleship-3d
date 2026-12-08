@@ -49,7 +49,14 @@
     </div>
   </div>
 
-  <button id="btn-mute" title="Music & sound">&#9835; ON</button>
+  <button id="btn-music" title="Choose music">&#9835; <span id="song-name">Battle Stations</span></button>
+  <button id="btn-mute" title="Sound on/off">&#128264; ON</button>
+  <div id="music-panel" class="hidden">
+    <h3>Music</h3>
+    <ul id="song-list"></ul>
+    <label id="btn-add-song" class="button">+ Add your own song<input id="song-file" type="file" accept="audio/*" hidden></label>
+    <p class="hint">MP3 or other audio files from your device. They stay saved in this browser.</p>
+  </div>
 
   <!-- Menu -->
   <div id="menu" class="overlay">
