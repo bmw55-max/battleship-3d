@@ -390,6 +390,7 @@ function recordKill(attacker) {
 // ---------------- Game flow ----------------
 function resetBoards() {
   clearLayer();
+  $('btn-fleets').setAttribute('aria-expanded', 'false');
   Object.assign(S, {
     myShips: [], myGrid: emptyGrid(), enemyGrid: emptyGrid(), enemySunk: [], revealed: new Set(),
     turn: null, busy: false, localReady: false, pendingIncoming: [], resultWaiter: null, selectedKey: null,
@@ -1030,6 +1031,10 @@ $('btn-clear').onclick = clearPlacement;
 $('btn-ready').onclick = ready;
 $('btn-again').onclick = playAgain;
 $('btn-menu').onclick = goMenu;
+$('btn-fleets').onclick = (e) => {
+  const button = e.currentTarget;
+  button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');
+};
 $('btn-view-mine').onclick = () => moveCamera('mine', 0.9);
 $('btn-view-enemy').onclick = () => moveCamera('enemy', 0.9);
 $('btn-mute').onclick = () => {

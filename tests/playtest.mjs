@@ -67,6 +67,15 @@ async function setup(width, height) {
   await run('window.__battleship.timeScale = 6');
 }
 const status = 'document.querySelector("#status-text").textContent';
+const overlappingAudio = `(() => {
+  const controls = [...document.querySelectorAll('#placement-controls button, #view-controls button, #powers button, #streak')];
+  const audio = [...document.querySelectorAll('#btn-mute, #btn-music')].map(el => el.getBoundingClientRect());
+  return controls.filter(el => {
+    const r = el.getBoundingClientRect();
+    return audio.some(m => Math.max(r.left, m.left) < Math.min(r.right, m.right) &&
+      Math.max(r.top, m.top) < Math.min(r.bottom, m.bottom));
+  }).map(el => el.id);
+})()`;
 async function ready() {
   await click('btn-ready');
   await until('window.__battleship.S.turn === "me"');
@@ -136,6 +145,7 @@ try {
   await board(1, 1);
   assert.deepEqual(await state('[S.powers.me.strike, S.turn, S.armed, S.busy]'), [strikes, 'me', 'strike', false]);
   assert.match(await run(status), /No new targets/);
+  await until('!document.querySelector("#toast").classList.contains("show")');
   await snap('classic-strike-feedback');
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' });
@@ -165,23 +175,25 @@ try {
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
   assert.match(await run(status), /^0\/9 deployed · Place .+ on water\./);
   await click('btn-random');
-  const overlap = await run(`(() => {
-    const r = document.querySelector('#btn-ready').getBoundingClientRect(), m = document.querySelector('#btn-mute').getBoundingClientRect();
-    return Math.max(r.left, m.left) < Math.min(r.right, m.right) && Math.max(r.top, m.top) < Math.min(r.bottom, m.bottom);
-  })()`);
-  assert.equal(overlap, false);
+  assert.deepEqual(await run(overlappingAudio), []);
   assert.match(await run(status), /^9\/9 deployed · Ready for battle/);
   assert.deepEqual(await state('[S.myShips.length,S.myShips.filter(x => x.kind === "land").length,S.quota]'), [9, 4, 5]);
   await defer(800);
   await snap('mobile-story-placement');
   await ready();
+  assert.deepEqual(await run(overlappingAudio), []);
+  assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
+  await click('btn-fleets');
+  assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
+  await click('btn-fleets');
+  assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
   await snap('mobile-story-battle');
   await run('window.__battleship.tryCheat("NUCLEAR")');
   await click('pw-nuke');
   await until('!document.querySelector("#message").classList.contains("hidden")');
   await click('btn-again');
   assert.match(await run('document.querySelector("#brief-title").textContent'), /Iwo Jima/);
-  console.log('320px Story: unobstructed placement, nine-piece deployment, 5-piece objective, win advances Saipan → Iwo Jima');
+  console.log('320px Story: clear board, toggleable fleet lists, nine-piece deployment, 5-piece objective, Saipan → Iwo Jima');
   assert.deepEqual(errors, []);
   console.log('No uncaught browser errors');
 } finally {

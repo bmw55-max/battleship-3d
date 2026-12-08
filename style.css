@@ -40,6 +40,7 @@ input#join-code { width: 100%; font-size: 2.2rem; text-align: center; letter-spa
 #turn-indicator.theirs { color: #7fb6ff; }
 #status-text { margin-top: 6px; font-size: 0.95rem; text-shadow: 0 1px 4px #000; min-height: 1.3em; }
 
+#btn-fleets { display: none; }
 #fleets { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; }
 .fleet-panel { background: rgba(5, 15, 32, 0.6); border: 1px solid rgba(140, 190, 255, 0.2); border-radius: 8px; padding: 8px 12px; min-width: 150px; font-size: 0.82rem; }
 .fleet-panel h3 { font-size: 0.75rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.7; margin-bottom: 4px; }
@@ -88,17 +89,16 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
 #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
 @media (max-width: 700px) {
-  #fleets { top: 108px; }
-  #hud:has(#placement-controls:not(.hidden)) #fleets { display: none; }
+  #hud:has(#view-controls:not(.hidden)) #btn-fleets { display: block; position: absolute; top: 104px; left: 50%; translate: -50% 0; padding: 6px 10px; }
+  #fleets { display: none; top: 140px; }
+  #hud:has(#view-controls:not(.hidden)) #btn-fleets[aria-expanded="true"] + #fleets { display: flex; }
+  #placement-controls, #view-controls { bottom: 60px; }
   #powers button { padding: 6px 7px; font-size: 0.75rem; }
-  #powers { bottom: 62px; }
-  .fleet-panel { min-width: 0; font-size: 0.7rem; padding: 6px 8px; }
+  #powers { bottom: 106px; }
+  #btn-music { bottom: 18px; left: 14px; right: auto; }
+  #music-panel { bottom: 60px; left: 14px; right: auto; }
+  .fleet-panel { min-width: 0; font-size: 0.7rem; padding: 6px 8px; pointer-events: auto; }
   .fleet-panel li .pips { display: none; }
   #toast { font-size: 2rem; }
   .panel h1 { font-size: 1.8rem; }
-}
-
-@media (max-width: 350px) {
-  #placement-controls, #view-controls { bottom: 56px; }
-  #powers { bottom: 106px; }
 }
