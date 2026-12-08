@@ -321,7 +321,6 @@ export class FleetCommand {
       const from = s.model.position.clone();
       s.r = dest.r; s.c = dest.c;
       const nowSpotted = s.side === 'me' || this.spotted('me', s);
-      if (nowSpotted && !wasSpotted) { s.model.visible = true; this._syncFires(s); }
       const p = cellPos(dest.r + (s.len - 1) / 2, dest.c);
       const to = new THREE.Vector3(p.x, from.y, p.z);
       const dist = from.distanceTo(to);
@@ -333,7 +332,7 @@ export class FleetCommand {
       }
       const dur = 0.5 + dist * 0.25;
       let t = 0;
-      if (wasSpotted || nowSpotted) this.x.fx.foam(from, 1.2, 2);
+      if (wasSpotted) this.x.fx.foam(from, 1.2, 2);
       this.x.animations.push((dt) => {
         t += dt / dur;
         const k = t >= 1 ? 1 : t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
@@ -341,6 +340,7 @@ export class FleetCommand {
         s.model.position.z = from.z + (to.z - from.z) * k;
         this._syncFires(s);
         if (t >= 1) {
+          if (nowSpotted && !wasSpotted) this.x.fx.foam(to, 1.2, 2);
           if (dest.contact && s.side === 'me') this.x.ui.toast('CONTACT AHEAD!', '#ffcf6b', 1600);
           this._refresh();
           resolve();
