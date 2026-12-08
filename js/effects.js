@@ -104,8 +104,8 @@ export class Effects {
     this.shake = Math.max(this.shake, 0.18 * scale);
   }
 
-  explosion(pos, big = false) {
-    const p = new THREE.Vector3(pos.x, 0.35, pos.z);
+  explosion(pos, big = false, onLand = false) {
+    const p = new THREE.Vector3(pos.x, (pos.y || 0) + 0.35, pos.z);
     const k = big ? 1.6 : 1;
     this.flashLight.position.set(p.x, 1.5, p.z);
     this.flashLight.intensity = big ? 90 : 55;
@@ -140,9 +140,64 @@ export class Effects {
         if (mesh.position.y < -0.3) mesh.visible = false;
       } });
     }
-    this.splash(pos, 0.55);
+    if (onLand) this.dirt(pos, 0.7); else this.splash(pos, 0.55);
     this.ring(p, { color: 0xffaa55, size1: 3.5 * k, life: 0.6, opacity: 0.7 });
     this.shake = Math.max(this.shake, big ? 0.7 : 0.45);
+  }
+
+  // Bomb landing on sand and jungle.
+  dirt(pos, scale = 1) {
+    const p = new THREE.Vector3(pos.x, (pos.y || 0) + 0.05, pos.z);
+    for (let i = 0; i < 40 * scale; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 0.5 + Math.random() * 2.2;
+      this.spawn({ pos: p.clone(), vel: new THREE.Vector3(Math.cos(a) * sp, 3 + Math.random() * 5, Math.sin(a) * sp), life: 1.2 + Math.random() * 0.4,
+        size0: 0.15 + Math.random() * 0.2, size1: 0.1, color: 0x7a6040, color1: 0x4a3a28, opacity: 1, gravity: -11, tex: TEX.drop });
+    }
+    for (let i = 0; i < 16 * scale; i++) {
+      const a = Math.random() * Math.PI * 2, sp = 0.3 + Math.random() * 0.9;
+      this.spawn({ pos: p.clone().add(new THREE.Vector3(0, 0.2 + Math.random(), 0)), vel: new THREE.Vector3(Math.cos(a) * sp, 0.8 + Math.random() * 0.6, Math.sin(a) * sp),
+        life: 2.4, size0: 0.5, size1: 2.4, color: 0x8a7458, color1: 0x5a4c3c, opacity: 0.55, drag: 0.8, tex: TEX.smoke, fadeIn: 0.1, spin: 0.6 });
+    }
+    this.ring(p, { color: 0xb09070, size1: 2.2 * scale, life: 1, opacity: 0.6 });
+    this.shake = Math.max(this.shake, 0.25 * scale);
+  }
+
+  // Atomic blast covering a whole 10×10 board centred on pos.
+  nuke(pos) {
+    const p = new THREE.Vector3(pos.x, 0.5, pos.z);
+    this.flashLight.position.set(p.x, 6, p.z);
+    this.flashLight.intensity = 900;
+    this.flashLight.distance = 60;
+    setTimeout(() => { this.flashLight.distance = 18; }, 3000);
+    for (let i = 0; i < 160; i++) {
+      const dir = new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.7 + 0.1, Math.random() - 0.5).normalize();
+      this.spawn({ pos: p.clone(), vel: dir.multiplyScalar(2 + Math.random() * 9), life: 1 + Math.random() * 1.2, size0: 1.5, size1: 4 + Math.random() * 3,
+        color: 0xfff0b0, color1: 0xff3000, opacity: 0.85, additive: true, drag: 1.6, spin: 2 });
+    }
+    // rising stem and mushroom cap
+    let t = 0;
+    const e = { pos: p, alive: true, custom: (dt) => {
+      t += dt;
+      if (t > 5) { e.alive = false; return; }
+      const capY = Math.min(13, 2 + t * 4);
+      for (let i = 0; i < 3; i++) {
+        this.spawn({ pos: p.clone().add(new THREE.Vector3((Math.random() - 0.5) * 1.2, Math.random() * capY * 0.8, (Math.random() - 0.5) * 1.2)), vel: new THREE.Vector3(0, 2 + Math.random(), 0),
+          life: 2.5, size0: 1.2, size1: 2.6, color: 0xc88a5a, color1: 0x4a3c34, opacity: 0.6, tex: TEX.smoke, drag: 0.5, fadeIn: 0.1, spin: 0.5 });
+        const a = Math.random() * Math.PI * 2, rad = Math.random() * 1.5;
+        this.spawn({ pos: p.clone().add(new THREE.Vector3(Math.cos(a) * rad, capY, Math.sin(a) * rad)), vel: new THREE.Vector3(Math.cos(a) * (2 + Math.random() * 2.5), 0.4 + Math.random() * 0.8, Math.sin(a) * (2 + Math.random() * 2.5)),
+          life: 3.5, size0: 2, size1: 5, color: t < 1.5 ? 0xffa040 : 0xa07050, color1: 0x3a302c, opacity: 0.6, tex: TEX.smoke, drag: 0.7, fadeIn: 0.1, spin: 0.4 });
+      }
+    } };
+    this.emitters.push(e);
+    for (let i = 0; i < 30; i++) {
+      const a = Math.random() * Math.PI * 2, d = Math.random() * 5;
+      const q = new THREE.Vector3(pos.x + Math.cos(a) * d, 0, pos.z + Math.sin(a) * d);
+      setTimeout(() => this.splash(q, 0.4), Math.random() * 900);
+    }
+    this.ring(p, { color: 0xfff2d0, size1: 30, life: 2.2, opacity: 0.9 });
+    this.ring(p, { color: 0xffb070, size1: 45, life: 3.5, opacity: 0.6, delay: 0.3 });
+    this.ring(p, { size1: 20, life: 3, opacity: 0.5, delay: 0.8 });
+    this.shake = 2.5;
   }
 
   // Persistent fire + smoke on a hit cell. Returns emitter.
@@ -161,6 +216,7 @@ export class Effects {
   update(dt) {
     for (const e of this.emitters) {
       if (!e.alive) continue;
+      if (e.custom) { e.custom(dt); continue; }
       e.t -= dt; e.smokeT -= dt;
       if (e.t <= 0) {
         e.t = 0.09 / e.intensity;

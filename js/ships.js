@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NAVIES, flagTexture, roundelTexture } from './navies.js';
+import { LAND_H, LAND_UNITS } from './campaign.js';
 
 export const FLEET = [
   { key: 'carrier', name: 'Carrier', len: 5 },
@@ -29,6 +30,8 @@ function mats(navy) {
     stripe: std(n.stripe, 0.2, 0.6),
     sub: std(new THREE.Color(n.hull).multiplyScalar(0.5), 0.5, 0.4),
     plane: std(n.plane, 0.3, 0.6),
+    uniform: std(n.uniform, 0, 0.9),
+    helmet: std(n.helmet, 0.3, 0.6),
     planeUnder: std(n.planeUnder, 0.3, 0.6),
     flag: new THREE.MeshStandardMaterial({ map: flagTexture(navy), side: THREE.DoubleSide, roughness: 0.8 }),
     roundel: new THREE.MeshBasicMaterial({ map: roundelTexture(navy), transparent: true, depthWrite: false, side: THREE.DoubleSide }),
@@ -226,8 +229,48 @@ export function makeGhost(model) {
 }
 
 const charred = new THREE.MeshStandardMaterial({ color: 0x2a2522, metalness: 0.3, roughness: 0.9 });
+const burnt = new Map();
+function burntOf(mat) {
+  if (!burnt.has(mat)) {
+    const m = mat.clone();
+    if (m.color) m.color.multiplyScalar(0.32).lerp(new THREE.Color(0x221c18), 0.35);
+    if (m.emissive) m.emissive.setHex(0);
+    burnt.set(mat, m);
+  }
+  return burnt.get(mat);
+}
+// Blackened but still recognisable.
 export function charShip(model) {
-  model.traverse((o) => { if (o.isMesh && o.material !== shared.window) o.material = charred; });
+  model.traverse((o) => { if (o.isMesh && o.material !== shared.window && !o.userData.damage) o.material = burntOf(o.material); });
+}
+
+const holeMat = new THREE.MeshStandardMaterial({ color: 0x300800, emissive: 0xff3a08, emissiveIntensity: 1.8 });
+// Blast damage on one tile of a piece. `offset` is the tile index along the piece's length.
+export function damagePiece(model, offset, len) {
+  const g = new THREE.Group();
+  g.userData.damage = true;
+  const x = offset - (len - 1) / 2;
+  // Blacken the parts of the ship that sit on this tile.
+  model.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(model.matrixWorld).invert();
+  const box3 = new THREE.Box3(), c = new THREE.Vector3();
+  model.traverse((o) => {
+    if (!o.isMesh || o.userData.damage || o.material === shared.window) return;
+    box3.setFromObject(o).getCenter(c).applyMatrix4(inv);
+    const size = box3.getSize(new THREE.Vector3()).length();
+    if (Math.abs(c.x - x) < 0.5 && size < 1.6) o.material = burntOf(o.material);
+  });
+  for (const z of [-0.2, 0.2]) {
+    const hole = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), holeMat);
+    hole.userData.damage = true; hole.scale.set(1.4, 0.9, 0.5); hole.position.set(x + (Math.random() - 0.5) * 0.3, 0.16, z);
+    g.add(hole);
+  }
+  for (let i = 0; i < 3; i++) {
+    const p = box(0.16, 0.02, 0.1, charred, x + (Math.random() - 0.5) * 0.4, 0.34, (Math.random() - 0.5) * 0.25);
+    p.rotation.set(Math.random() - 0.5, Math.random() * 3, Math.random() - 0.5);
+    p.userData.damage = true; g.add(p);
+  }
+  model.add(g);
 }
 
 export function createBomb() {
@@ -282,4 +325,84 @@ export function createBomber(navy) {
   g.userData.prop = prop;
   g.scale.setScalar(1.7);
   return g;
+}
+
+// ---------------- Land units ----------------
+const LM = {
+  concrete: new THREE.MeshStandardMaterial({ color: 0x8c8a80, roughness: 0.95 }),
+  concreteDark: new THREE.MeshStandardMaterial({ color: 0x62605a, roughness: 0.95 }),
+  sandbag: new THREE.MeshStandardMaterial({ color: 0xa08c62, roughness: 1 }),
+  skin: new THREE.MeshStandardMaterial({ color: 0xc89a70, roughness: 0.8 }),
+  wood: new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 0.9 }),
+};
+const LAND_KEYS = new Set(LAND_UNITS.map((u) => u.key));
+
+function sandbags(g, cx, cz, radius, count, from = 0, to = Math.PI * 2) {
+  for (let i = 0; i < count; i++) {
+    const a = from + ((to - from) * (i + 0.5)) / count;
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.14, 3, 6), LM.sandbag);
+    b.rotation.z = Math.PI / 2; b.rotation.y = -a + Math.PI / 2;
+    b.position.set(cx + Math.cos(a) * radius, 0.06 + (i % 2) * 0.02, cz + Math.sin(a) * radius);
+    g.add(b);
+  }
+}
+
+function soldier(g, x, z, rot = 0, kneel = false) {
+  const s = new THREE.Group();
+  const h = kneel ? 0.7 : 1;
+  const legs = box(0.09, 0.2 * h, 0.12, M.uniform, 0, 0.1 * h, 0);
+  const body = cyl(0.06, 0.075, 0.22, M.uniform, 8); body.position.y = 0.2 * h + 0.11;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 6), LM.skin); head.position.y = 0.2 * h + 0.27;
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.helmet); helmet.position.y = 0.2 * h + 0.28;
+  const rifle = box(0.32, 0.025, 0.025, LM.wood, 0.1, 0.2 * h + 0.16, 0.07); rifle.rotation.z = 0.5;
+  s.add(legs, body, head, helmet, rifle);
+  s.position.set(x, 0, z); s.rotation.y = rot;
+  g.add(s);
+}
+
+export function createLandModel(key, navy) {
+  M = mats(navy);
+  const g = new THREE.Group();
+  const flags = [];
+  const addFlag = (x, y, z, h) => { const f = flagstaff(h); f.position.set(x, y, z); g.add(f); flags.push(f.userData.pivot); };
+  if (key === 'bunker') {
+    const body = box(1.4, 0.42, 1.4, LM.concrete, 0, 0.21, 0); g.add(body);
+    g.add(box(1.62, 0.12, 1.62, LM.concreteDark, 0, 0.48, 0));
+    g.add(box(0.04, 0.08, 1.0, shared.dark, 0.71, 0.32, 0));
+    g.add(box(1.0, 0.08, 0.04, shared.dark, 0, 0.32, 0.71));
+    for (const z of [-0.25, 0.25]) { const b = cyl(0.03, 0.035, 0.5, shared.dark, 8); b.rotation.z = Math.PI / 2; b.position.set(0.85, 0.32, z); g.add(b); }
+    sandbags(g, 0, 0, 0.95, 26);
+    addFlag(-0.4, 0.54, -0.4, 0.55);
+  } else if (key === 'troops') {
+    for (let i = 0; i < 7; i++) soldier(g, -1.15 + i * 0.38, (Math.random() - 0.5) * 0.45, Math.PI / 2 + (Math.random() - 0.5) * 0.6, i % 3 === 1);
+    sandbags(g, 0, 0.38, 0, 0);
+    for (let i = 0; i < 12; i++) { const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.14, 3, 6), LM.sandbag); b.rotation.z = Math.PI / 2; b.rotation.y = Math.PI / 2; b.position.set(-1.25 + i * 0.22, 0.06, 0.38); g.add(b); }
+    addFlag(1.25, 0, -0.3, 0.75);
+  } else if (key === 'artillery') {
+    for (const z of [-0.26, 0.26]) { const w = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 6, 16), LM.wood); w.position.set(0.05, 0.18, z); g.add(w); }
+    g.add(box(0.12, 0.08, 0.5, M.helmet, 0.05, 0.18, 0));
+    g.add(box(0.06, 0.3, 0.5, M.helmet, 0.15, 0.3, 0));
+    const barrel = cyl(0.045, 0.06, 1.0, shared.dark, 10); barrel.rotation.z = -Math.PI / 2 + 0.45; barrel.position.set(0.45, 0.42, 0); g.add(barrel);
+    const trail = box(0.8, 0.06, 0.08, M.helmet, -0.4, 0.1, 0); trail.rotation.z = 0.12; g.add(trail);
+    g.add(box(0.2, 0.14, 0.14, LM.wood, -0.6, 0.07, 0.3));
+    soldier(g, -0.3, 0.35, Math.PI / 2); soldier(g, -0.55, -0.3, Math.PI / 2, true);
+    addFlag(-0.8, 0, -0.3, 0.6);
+  } else {
+    for (const x of [-0.45, 0.45]) {
+      g.add(box(0.2, 0.03, 0.2, shared.dark, x, 0.02, 0));
+      const tube = cyl(0.045, 0.05, 0.45, shared.dark, 10); tube.rotation.z = -0.55; tube.position.set(x + 0.08, 0.2, 0); g.add(tube);
+      sandbags(g, x, 0, 0.34, 12);
+      soldier(g, x - 0.18, 0.15, Math.PI / 2, true);
+    }
+    addFlag(0, 0, -0.4, 0.6);
+  }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.userData.baseY = LAND_H;
+  g.userData.land = true;
+  g.userData.flags = flags;
+  return g;
+}
+
+export function createPieceModel(key, len, navy) {
+  return LAND_KEYS.has(key) ? createLandModel(key, navy) : createShipModel(key, len, navy);
 }

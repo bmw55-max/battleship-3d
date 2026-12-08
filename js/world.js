@@ -262,20 +262,31 @@ export function createWorld(canvas) {
   };
 }
 
-// Small marker meshes
-const missMat = new THREE.MeshStandardMaterial({ color: 0xf0f0f0, roughness: 0.5 });
-const missTop = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const hitMat = new THREE.MeshStandardMaterial({ color: 0xff2a10, emissive: 0xff2200, emissiveIntensity: 1.5 });
-const pegGeo = new THREE.CylinderGeometry(0.1, 0.13, 0.36, 12);
-const topGeo = new THREE.SphereGeometry(0.1, 12, 8);
+// Markers: a ripple ring for a miss, a burning chunk of hull for a hit.
+const rippleMat = new THREE.MeshBasicMaterial({ color: 0xe8f6ff, transparent: true, opacity: 0.5, depthWrite: false });
+const rippleGeo = new THREE.RingGeometry(0.2, 0.26, 28).rotateX(-Math.PI / 2);
+const wreckMat = new THREE.MeshStandardMaterial({ color: 0x2c2826, metalness: 0.4, roughness: 0.85 });
+const plateMat = new THREE.MeshStandardMaterial({ color: 0x4a4540, metalness: 0.5, roughness: 0.7, side: THREE.DoubleSide });
+const emberMat = new THREE.MeshStandardMaterial({ color: 0x401000, emissive: 0xff4a10, emissiveIntensity: 2.2 });
 
 export function createMarker(hit) {
   const g = new THREE.Group();
-  const peg = new THREE.Mesh(pegGeo, hit ? hitMat : missMat);
-  peg.position.y = 0.12;
-  const top = new THREE.Mesh(topGeo, hit ? hitMat : missTop);
-  top.position.y = 0.32;
-  g.add(peg, top);
+  if (!hit) {
+    for (let i = 0; i < 2; i++) { const r = new THREE.Mesh(rippleGeo, rippleMat.clone()); r.position.y = 0.02; r.userData.ripple = i * 0.5; g.add(r); }
+    g.userData.ripple = true;
+  } else {
+    const hull = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.2, 0.46), wreckMat);
+    hull.position.y = 0.04; hull.rotation.set((Math.random() - 0.5) * 0.3, Math.random() * Math.PI, 0.18);
+    g.add(hull);
+    for (let i = 0; i < 4; i++) {
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.22 + Math.random() * 0.15, 0.16), plateMat);
+      plate.position.set((Math.random() - 0.5) * 0.5, 0.18 + Math.random() * 0.06, (Math.random() - 0.5) * 0.3);
+      plate.rotation.set(Math.random() * 1.2 - 0.6, Math.random() * Math.PI, Math.random() * 1.2 - 0.6);
+      g.add(plate);
+    }
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), emberMat);
+    ember.scale.set(1.4, 0.5, 1); ember.position.y = 0.15; g.add(ember);
+  }
   g.userData.phase = Math.random() * 10;
   return g;
 }

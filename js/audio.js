@@ -276,6 +276,19 @@ export class AudioEngine {
     o.connect(og).connect(this.sfx); o.start(t); o.stop(t + 1.3);
   }
 
+  nuke() {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const n = ctx.createBufferSource(); n.buffer = this.noiseBuf; n.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(60, t + 7);
+    const g = ctx.createGain(); g.gain.setValueAtTime(1.6, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 8);
+    n.connect(f).connect(g).connect(this.sfx); n.start(t); n.stop(t + 8);
+    const o = ctx.createOscillator(); o.frequency.setValueAtTime(60, t); o.frequency.exponentialRampToValueAtTime(18, t + 5);
+    const og = ctx.createGain(); og.gain.setValueAtTime(1.6, t); og.gain.exponentialRampToValueAtTime(0.001, t + 6);
+    o.connect(og).connect(this.sfx); o.start(t); o.stop(t + 6);
+  }
+
   thunder() {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime + 0.3 + Math.random() * 0.8;

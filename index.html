@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Battleship: Pacific 1942</title>
+  <link rel="icon" href="data:,">
   <link rel="stylesheet" href="style.css" />
   <script src="vendor/peerjs.min.js"></script>
   <script type="importmap">
@@ -36,6 +37,12 @@
       <button id="btn-clear">Clear</button>
       <button id="btn-ready" class="primary" disabled>Ready for Battle</button>
     </div>
+    <div id="powers" class="hidden">
+      <div id="streak" title="Kill streak (tap to enter a cheat code)">Streak <b id="streak-count">0</b><small id="score"></small></div>
+      <button id="pw-recon">Spy Plane <span>0</span></button>
+      <button id="pw-strike">Air Strike <span>0</span></button>
+      <button id="pw-nuke">Nuke <span>0</span></button>
+    </div>
     <div id="view-controls" class="hidden">
       <button id="btn-view-mine">My Fleet</button>
       <button id="btn-view-enemy">Enemy Waters</button>
@@ -55,7 +62,8 @@
           <button data-navy="usn" class="selected"><img alt="" />US Navy</button>
           <button data-navy="ijn"><img alt="" />Imperial Japanese Navy</button>
         </div>
-        <button id="btn-ai" class="big primary">Play vs Computer</button>
+        <button id="btn-story" class="big primary">Story Mode: Pacific War</button>
+        <button id="btn-ai" class="big">Play vs Computer</button>
         <button id="btn-host" class="big">Create Online Game</button>
         <button id="btn-join-open" class="big">Join Online Game</button>
       </div>
@@ -73,8 +81,24 @@
         <p id="join-status" class="small"></p>
         <button id="btn-join-cancel" class="link">Back</button>
       </div>
-      <p class="help">Place your 5 ships, then take turns dropping bombs on the enemy grid. Score a hit and you fire again!
-        First to sink the whole enemy fleet wins. Online, your friend commands the other navy.</p>
+      <p class="help">Take turns dropping bombs on the enemy grid. Score a hit and you fire again!
+        Destroy 2 enemy pieces in a row for a Spy Plane, 3 for an Air Strike, 4 for a Nuke.
+        Online, your friend commands the other navy.</p>
+    </div>
+  </div>
+
+  <!-- Story mode briefing -->
+  <div id="briefing" class="overlay hidden">
+    <div class="panel wide">
+      <p class="side-label">Campaign briefing</p>
+      <h1 id="brief-title"></h1>
+      <p id="brief-place" class="tagline"></p>
+      <div id="front-map"></div>
+      <p id="brief-text"></p>
+      <p id="brief-goal" class="goal"></p>
+      <button id="btn-brief-go" class="big primary">Begin Battle</button>
+      <button id="btn-brief-menu" class="link">Main Menu</button>
+      <button id="btn-brief-reset" class="link">Restart Campaign</button>
     </div>
   </div>
 

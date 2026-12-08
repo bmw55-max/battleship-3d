@@ -4,12 +4,16 @@ import * as THREE from 'three';
 export const NAVIES = {
   usn: {
     id: 'usn', name: 'US Navy', fleet: 'US Pacific Fleet',
-    ships: { carrier: 'USS Enterprise', battleship: 'USS Washington', cruiser: 'USS Houston', submarine: 'USS Wahoo', destroyer: 'USS Fletcher' },
+    ships: { carrier: 'USS Enterprise', battleship: 'USS Washington', cruiser: 'USS Houston', submarine: 'USS Wahoo', destroyer: 'USS Fletcher',
+      bunker: 'Marine Bunker', troops: 'US Marines', artillery: 'Howitzer', mortar: 'Mortar Team' },
+    uniform: 0x55593a, helmet: 0x434a2e,
     hull: 0x45525f, deck: 0x58616b, flight: 0x4a5160, stripe: 0x1d1f22, plane: 0x5d7590, planeUnder: 0xc4c9ce,
   },
   ijn: {
     id: 'ijn', name: 'Imperial Japanese Navy', fleet: 'Imperial Japanese Navy',
-    ships: { carrier: 'IJN Akagi', battleship: 'IJN Yamato', cruiser: 'IJN Takao', submarine: 'IJN I-19', destroyer: 'IJN Yukikaze' },
+    ships: { carrier: 'IJN Akagi', battleship: 'IJN Yamato', cruiser: 'IJN Takao', submarine: 'IJN I-19', destroyer: 'IJN Yukikaze',
+      bunker: 'Pillbox', troops: 'Imperial Infantry', artillery: 'Field Gun', mortar: 'Mortar Team' },
+    uniform: 0x7a6c42, helmet: 0x5e5836,
     hull: 0x6e7376, deck: 0x7a5f45, flight: 0x8b6b45, stripe: 0x6e1c14, plane: 0x3f4a32, planeUnder: 0xb9b8a6,
   },
 };
