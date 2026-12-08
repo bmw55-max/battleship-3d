@@ -149,7 +149,7 @@ export class FleetCommand {
   }
   shipAt(r, c, side = null, includeSunk = false) { return this.ships.find((s) => (includeSunk || !s.sunk) && (!side || s.side === side) && s.c === c && r >= s.r && r < s.r + s.len); }
   _isBlockedTarget(r, c) {
-    if (this.shipAt(r, c, 'me')) return true;
+    if (this.shipAt(r, c, 'me', true)) return true;
     const sunkEnemy = this.shipAt(r, c, 'ai', true);
     if (sunkEnemy?.sunk) return true;
     const liveEnemy = this.shipAt(r, c, 'ai');
