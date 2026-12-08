@@ -118,8 +118,11 @@ async function snap(name) {
   const { data } = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(screenshots, name + '.png'), Buffer.from(data, 'base64'));
 }
-const landscapeSizes = [[667, 375], [568, 320], [740, 360]];
+const shortDesktopSizes = [[800, 360], [1024, 320]];
+const landscapeSizes = [[667, 375], [568, 320], [740, 360], ...shortDesktopSizes];
 const desktopSizes = [[900, 590], [1024, 640], [1280, 720]];
+const storySizes = [...desktopSizes, ...shortDesktopSizes];
+const describeSizes = (sizes) => sizes.map(([w, h]) => `${w}×${h}`).join(', ');
 async function checkBoardSizes(name, sizes, withFleetLists = false) {
   for (const [width, height] of sizes) {
     await resize(width, height);
@@ -142,6 +145,8 @@ async function checkBoardSizes(name, sizes, withFleetLists = false) {
 }
 try {
   await send('Page.enable'); await send('Runtime.enable');
+  await send('Network.enable');
+  await send('Network.setCacheDisabled', { cacheDisabled: true });
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     if (location.origin === ${JSON.stringify(new URL(url).origin)}) {
       let seed = 1942;
@@ -168,7 +173,7 @@ try {
   await checkBoardSizes('enemy', landscapeSizes, true);
   await checkBoardSizes('enemy', desktopSizes);
   await resize(1280, 800);
-  console.log('Classic: all 100 tile centers clear in placement and battle at 667×375, 568×320, 740×360, 900×590, 1024×640 and 1280×720');
+  console.log(`Classic: all 100 tile centers clear in placement and battle at ${describeSizes([...landscapeSizes, ...desktopSizes])}`);
   const piece = await state('S.aiShips.find(x => x.len === 2).cells');
   await shot(...piece[0]);
   await until('!window.__battleship.S.busy');
@@ -234,14 +239,14 @@ try {
   assert.deepEqual(await blockedTiles('mine'), [], '320×568 placement tiles blocked');
   assert.match(await run(status), /^9\/9 deployed · Ready for battle/);
   assert.deepEqual(await state('[S.myShips.length,S.myShips.filter(x => x.kind === "land").length,S.quota]'), [9, 4, 5]);
-  await checkBoardSizes('mine', desktopSizes);
+  await checkBoardSizes('mine', storySizes);
   await resize(320, 568);
   await defer(800);
   await snap('mobile-story-placement');
   await ready();
-  await checkBoardSizes('enemy', desktopSizes);
+  await checkBoardSizes('enemy', storySizes);
   await resize(320, 568);
-  console.log('Story: all 100 tile centers clear in placement and battle at 900×590, 1024×640 and 1280×720');
+  console.log(`Story: all 100 tile centers clear in placement and battle at ${describeSizes(storySizes)}`);
   assert.deepEqual(await run(overlappingAudio), []);
   assert.deepEqual(await blockedTiles('enemy'), [], '320×568 battle tiles blocked');
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
