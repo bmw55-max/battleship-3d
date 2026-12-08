@@ -1016,7 +1016,7 @@ $('btn-view-enemy').onclick = () => moveCamera('enemy', 0.9);
 $('btn-mute').onclick = () => {
   audio.init();
   const muted = audio.toggleMute();
-  $('btn-mute').innerHTML = muted ? '&#128263; OFF' : '&#128264; ON';
+  $('btn-mute').innerHTML = muted ? 'Sound OFF' : 'Sound ON';
 };
 
 // ---------------- Music picker ----------------
