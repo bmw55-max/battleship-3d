@@ -5,6 +5,7 @@ import { join } from 'node:path';
 const cdp = process.env.CDP_URL || 'http://localhost:9222';
 const url = process.env.GAME_URL || 'http://localhost:8080';
 const screenshots = process.env.SCREENSHOTS;
+const deviceScaleFactor = Number(process.env.DEVICE_SCALE_FACTOR || 1);
 const target = await fetch(new URL('/json/new?about:blank', cdp), { method: 'PUT' }).then(r => r.json());
 const ws = new WebSocket(target.webSocketDebuggerUrl);
 const defer = ms => new Promise(r => setTimeout(r, ms));
@@ -83,8 +84,11 @@ function blockedTiles(name) {
     return blocked;
   `);
 }
+async function resize(width, height) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor, mobile: false });
+}
 async function setup(width, height) {
-  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await resize(width, height);
   await send('Page.navigate', { url });
   await until('!!window.__battleship');
   await run('window.__battleship.timeScale = 6');
@@ -114,6 +118,24 @@ async function snap(name) {
   const { data } = await send('Page.captureScreenshot', { format: 'png' });
   await writeFile(join(screenshots, name + '.png'), Buffer.from(data, 'base64'));
 }
+const landscapeSizes = [[667, 375], [568, 320], [740, 360]];
+const desktopSizes = [[900, 590], [1024, 640], [1280, 720]];
+async function checkBoardSizes(name, sizes, withFleetLists = false) {
+  for (const [width, height] of sizes) {
+    await resize(width, height);
+    await until(`innerWidth === ${width} && innerHeight === ${height}`);
+    assert.deepEqual(await blockedTiles(name), [], `${width}×${height} ${name} tiles blocked`);
+    assert.deepEqual(await run(overlappingAudio), [], `${width}×${height} controls overlap audio`);
+    if (withFleetLists) {
+      await click('btn-fleets');
+      assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
+      assert.deepEqual(await blockedTiles(name), [], `${width}×${height} tiles blocked by fleet lists`);
+      await click('btn-fleets');
+      assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
+      if (width === 667) await snap('landscape-battle');
+    }
+  }
+}
 try {
   await send('Page.enable'); await send('Runtime.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -136,7 +158,13 @@ try {
   await click('btn-clear');
   assert.equal(await run('document.querySelector("#btn-ready").disabled'), true);
   await click('btn-random');
+  await checkBoardSizes('mine', [...landscapeSizes, ...desktopSizes]);
+  await resize(1280, 800);
   await ready();
+  await checkBoardSizes('enemy', landscapeSizes, true);
+  await checkBoardSizes('enemy', desktopSizes);
+  await resize(1280, 800);
+  console.log('Classic: all 100 tile centers clear in placement and battle at 667×375, 568×320, 740×360, 900×590, 1024×640 and 1280×720');
   const piece = await state('S.aiShips.find(x => x.len === 2).cells');
   await shot(...piece[0]);
   await until('!window.__battleship.S.busy');
@@ -202,9 +230,14 @@ try {
   assert.deepEqual(await blockedTiles('mine'), [], '320×568 placement tiles blocked');
   assert.match(await run(status), /^9\/9 deployed · Ready for battle/);
   assert.deepEqual(await state('[S.myShips.length,S.myShips.filter(x => x.kind === "land").length,S.quota]'), [9, 4, 5]);
+  await checkBoardSizes('mine', desktopSizes);
+  await resize(320, 568);
   await defer(800);
   await snap('mobile-story-placement');
   await ready();
+  await checkBoardSizes('enemy', desktopSizes);
+  await resize(320, 568);
+  console.log('Story: all 100 tile centers clear in placement and battle at 900×590, 1024×640 and 1280×720');
   assert.deepEqual(await run(overlappingAudio), []);
   assert.deepEqual(await blockedTiles('enemy'), [], '320×568 battle tiles blocked');
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
@@ -220,23 +253,6 @@ try {
   assert.match(await run('document.querySelector("#brief-title").textContent'), /Iwo Jima/);
   console.log('320px Story: clear board, toggleable fleet lists, nine-piece deployment, 5-piece objective, Saipan → Iwo Jima');
 
-  for (const [width, height] of [[667, 375], [568, 320], [740, 360]]) {
-    await setup(width, height);
-    await click('btn-ai');
-    assert.deepEqual(await blockedTiles('mine'), [], `${width}×${height} placement tiles blocked`);
-    await click('btn-random');
-    assert.deepEqual(await run(overlappingAudio), []);
-    await ready();
-    assert.deepEqual(await blockedTiles('enemy'), [], `${width}×${height} battle tiles blocked`);
-    assert.deepEqual(await run(overlappingAudio), []);
-    await click('btn-fleets');
-    assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
-    assert.deepEqual(await blockedTiles('enemy'), [], `${width}×${height} tiles blocked by fleet lists`);
-    await click('btn-fleets');
-    assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
-    if (width === 667) await snap('landscape-battle');
-    console.log(`${width}×${height} landscape: all 100 tile centers clear in placement and battle`);
-  }
   assert.deepEqual(errors, []);
   console.log('No uncaught browser errors');
 } finally {
