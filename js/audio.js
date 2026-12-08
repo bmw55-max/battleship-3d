@@ -212,6 +212,22 @@ export class AudioEngine {
   }
 
   // ---------- Sound effects ----------
+  flyby(duration) {
+    if (!this.ctx) return;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'sawtooth';
+    o.frequency.setValueAtTime(62, t); o.frequency.linearRampToValueAtTime(92, t + duration * 0.35); o.frequency.linearRampToValueAtTime(50, t + duration);
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 26;
+    const depth = ctx.createGain(); depth.gain.value = 0.4;
+    const am = ctx.createGain(); am.gain.value = 0.6;
+    lfo.connect(depth).connect(am.gain);
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 700;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + duration * 0.35); g.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    o.connect(f).connect(am).connect(g).connect(this.sfx);
+    o.start(t); lfo.start(t); o.stop(t + duration + 0.05); lfo.stop(t + duration + 0.05);
+  }
+
   whistle(duration) {
     if (!this.ctx) return;
     const ctx = this.ctx, t = ctx.currentTime;

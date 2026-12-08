@@ -1,6 +1,6 @@
-# Battleship 3D
+# Battleship: Pacific 1942
 
-A browser Battleship game with 3D ships, bomb drops, water splashes, explosions and dramatic synthesized music.
+A browser Battleship game set in the 1942 Pacific: the US Navy against the Imperial Japanese Navy, with 3D ships, dive bombers, bomb drops, water splashes, explosions and dramatic synthesized music.
 
 - **Play vs Computer** or **online with a friend**.
 - **Free multiplayer:** players connect directly to each other (WebRTC via [PeerJS](https://peerjs.com/)). The free public PeerJS server only introduces the two browsers. There is no game server to run or pay for.

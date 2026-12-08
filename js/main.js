@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createWorld, cellToWorld, worldToCell, BOARD_X, createMarker } from './world.js';
-import { FLEET, createShipModel, makeGhost, charShip, createBomb } from './ships.js';
+import { FLEET, createShipModel, makeGhost, charShip, createBomb, createBomber } from './ships.js';
+import { NAVIES, otherNavy, flagURL } from './navies.js';
 import { Effects } from './effects.js';
 import { AudioEngine } from './audio.js';
 import { AI } from './ai.js';
@@ -27,7 +28,10 @@ const S = {
   aiShips: [], ai: null, turn: null, busy: false,
   localReady: false, remoteReadyRound: 0, pendingIncoming: [], resultWaiter: null,
   horiz: true, selectedKey: null, hover: null,
+  navy: 'usn', enemyNavy: 'ijn',
 };
+const shipName = (navy, key) => NAVIES[navy].ships[key];
+const navyOf = (board) => (board === 'mine' ? S.navy : S.enemyNavy);
 const animations = [];
 
 // ---------------- Helpers ----------------
@@ -41,14 +45,14 @@ function canPlace(ships, r, c, len, horiz) {
   if (cells.some(([rr, cc]) => rr < 0 || cc < 0 || rr > 9 || cc > 9)) return false;
   return !ships.some((s) => s.cells.some(([a, b]) => cells.some(([rr, cc]) => rr === a && cc === b)));
 }
-function randomFleet() {
+function randomFleet(navy = S.navy) {
   const ships = [];
   for (const f of FLEET) {
     for (;;) {
       const horiz = Math.random() < 0.5;
       const r = Math.floor(Math.random() * 10), c = Math.floor(Math.random() * 10);
       if (canPlace(ships, r, c, f.len, horiz)) {
-        ships.push({ ...f, r, c, horiz, cells: shipCells(r, c, f.len, horiz), hits: new Set(), sunk: false });
+        ships.push({ ...f, name: shipName(navy, f.key), r, c, horiz, cells: shipCells(r, c, f.len, horiz), hits: new Set(), sunk: false });
         break;
       }
     }
@@ -65,7 +69,7 @@ function positionModel(model, board, s) {
   model.rotation.y = s.horiz ? 0 : -Math.PI / 2;
 }
 function addShipModel(board, s) {
-  const m = createShipModel(s.key, s.len);
+  const m = createShipModel(s.key, s.len, navyOf(board));
   positionModel(m, board, s);
   m.userData.bob = { phase: Math.random() * 10, sink: 0, sinking: false };
   layer.add(m);
@@ -131,15 +135,18 @@ function flashScreen(a = 0.4) {
   void f.offsetWidth;
   f.style.transition = 'opacity 0.6s ease-out'; f.style.opacity = 0;
 }
+function navyLabel(id) { return `<img class="flag" src="${flags[id]}" alt=""> ${NAVIES[id].name}`; }
 function updateFleetUI() {
+  $('my-fleet-title').innerHTML = navyLabel(S.navy);
+  $('enemy-fleet-title').innerHTML = navyLabel(S.enemyNavy);
   $('my-fleet-list').innerHTML = FLEET.map((f) => {
     const s = S.myShips.find((x) => x.key === f.key);
     const pips = s ? s.cells.map(([r, c]) => (s.hits.has(r * 10 + c) ? '✕' : '■')).join('') : '□'.repeat(f.len);
-    return `<li class="${s && s.sunk ? 'sunk' : ''}"><span>${f.name}</span><span class="pips">${pips}</span></li>`;
+    return `<li class="${s && s.sunk ? 'sunk' : ''}"><span>${shipName(S.navy, f.key)}</span><span class="pips">${pips}</span></li>`;
   }).join('');
   $('enemy-fleet-list').innerHTML = FLEET.map((f) => {
     const sunk = S.enemySunk.includes(f.key);
-    return `<li class="${sunk ? 'sunk' : ''}"><span>${f.name}</span><span class="pips">${'■'.repeat(f.len)}</span></li>`;
+    return `<li class="${sunk ? 'sunk' : ''}"><span>${shipName(S.enemyNavy, f.key)}</span><span class="pips">${'■'.repeat(f.len)}</span></li>`;
   }).join('');
 }
 
@@ -179,29 +186,52 @@ function revealEnemyShip(s, sinkNow = true) {
 }
 
 // ---------------- Bomb drop ----------------
-function dropBomb(target) {
+function dropBomb(target, navy) {
   return new Promise((resolve) => {
+    const plane = createBomber(navy);
     const bomb = createBomb();
-    const start = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, 22, -10));
-    const dir = target.clone().sub(start).normalize();
-    bomb.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-    bomb.position.copy(start);
-    scene.add(bomb);
-    const dur = 1.35;
-    audio.whistle(dur);
-    let t = 0, trailT = 0, done = false;
+    const speed = 11, approach = 1.0, height = 18;
+    const start = target.clone().add(new THREE.Vector3((Math.random() - 0.5) * 6, height, -10));
+    const horiz = new THREE.Vector3(target.x - start.x, 0, target.z - start.z);
+    const dist = horiz.length();
+    horiz.normalize();
+    const dur = dist / speed;
+    plane.rotation.y = Math.atan2(-horiz.z, horiz.x);
+    const spawn = start.clone().addScaledVector(horiz, -speed * approach);
+    plane.position.copy(spawn);
+    scene.add(plane, bomb);
+    audio.flyby(approach + 2.4);
+    const vel = new THREE.Vector3();
+    let t = 0, trailT = 0, done = false, released = false;
+    const cleanupPlane = () => scene.remove(plane);
     const finish = () => { if (done) return; done = true; scene.remove(bomb); resolve(); };
     // Safety net: keep the game moving even if animation frames pause (e.g. background tab).
-    setTimeout(finish, dur * 1000 + 600);
+    setTimeout(finish, (approach + dur) * 1000 + 600);
+    setTimeout(cleanupPlane, (approach + 4) * 1000);
     animations.push((dt) => {
-      if (done) return true;
       t += dt;
-      const k = Math.min(1, t / dur);
-      bomb.position.lerpVectors(start, target, k * k);
-      bomb.rotateY(dt * 6);
-      trailT -= dt;
-      if (trailT <= 0) { trailT = 0.03; fx.trail(bomb.position); }
-      if (k >= 1) { finish(); return true; }
+      plane.userData.prop.rotation.x += dt * 60;
+      const after = Math.max(0, t - approach);
+      plane.position.copy(spawn).addScaledVector(horiz, speed * t);
+      plane.position.y += after * after * 2.2;
+      plane.rotation.z = Math.min(0.5, after * 0.5);
+      if (!done) {
+        if (t < approach) {
+          bomb.position.copy(plane.position).y -= 0.45;
+          bomb.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), horiz);
+        } else {
+          if (!released) { released = true; audio.whistle(dur); }
+          const k = Math.min(1, after / dur);
+          bomb.position.copy(start).addScaledVector(horiz, dist * k);
+          bomb.position.y = start.y - 0.45 - (start.y - 0.45 - target.y) * k * k;
+          vel.copy(horiz).multiplyScalar(speed).setY(-2 * (start.y - target.y) * k / dur - 0.01);
+          bomb.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), vel.normalize());
+          trailT -= dt;
+          if (trailT <= 0) { trailT = 0.03; fx.trail(bomb.position); }
+          if (k >= 1) finish();
+        }
+      }
+      if (t > approach + 4) { cleanupPlane(); return true; }
       return false;
     });
   });
@@ -228,10 +258,10 @@ function impact(board, res) {
     if (mine) {
       const s = S.myShips.find((x) => x.key === sunk.key);
       if (s && s.model) { charShip(s.model); s.model.userData.bob.sinking = true; }
-      toast(`OUR ${sunk.name.toUpperCase()} IS SUNK!`, '#ff5a3c', 2200);
+      toast(`${sunk.name.toUpperCase()} IS SUNK!`, '#ff5a3c', 2200);
     } else {
       revealEnemyShip(sunk);
-      toast(`YOU SANK THEIR ${sunk.name.toUpperCase()}!`, '#ffb36b', 2200);
+      toast(`YOU SANK ${sunk.name.toUpperCase()}!`, '#ffb36b', 2200);
     }
   } else {
     toast(mine ? "WE'RE HIT!" : 'HIT!', '#ff6a3a');
@@ -252,8 +282,8 @@ function goMenu() {
   resetBoards();
   S.phase = 'menu';
   // decorative fleets
-  for (const s of randomFleet()) addShipModel('mine', s);
-  for (const s of randomFleet()) addShipModel('enemy', s);
+  for (const s of randomFleet(S.navy)) addShipModel('mine', s);
+  for (const s of randomFleet(S.enemyNavy)) addShipModel('enemy', s);
   cam.orbit = true;
   audio.setIntensity(0);
   show('hud', false); show('message', false); show('menu', true);
@@ -268,7 +298,7 @@ function startPlacement() {
   resetBoards();
   S.phase = 'placement';
   if (S.mode === 'ai') {
-    S.aiShips = randomFleet();
+    S.aiShips = randomFleet(S.enemyNavy);
     S.ai = new AI(FLEET.map((f) => f.len));
   }
   show('menu', false); show('message', false); show('hud', true);
@@ -297,7 +327,7 @@ function placementClick() {
   const spec = currentPlacingSpec();
   const occupied = shipAt(S.myShips, h.r, h.c);
   if (spec && canPlace(S.myShips, h.r, h.c, spec.len, S.horiz)) {
-    const s = { ...spec, r: h.r, c: h.c, horiz: S.horiz, cells: shipCells(h.r, h.c, spec.len, S.horiz), hits: new Set(), sunk: false };
+    const s = { ...spec, name: shipName(S.navy, spec.key), r: h.r, c: h.c, horiz: S.horiz, cells: shipCells(h.r, h.c, spec.len, S.horiz), hits: new Set(), sunk: false };
     S.myShips.push(s);
     addShipModel('mine', s);
     fx.splash(cellToWorld('mine', h.r, h.c).add(new THREE.Vector3(S.horiz ? (spec.len - 1) / 2 : 0, 0, S.horiz ? 0 : (spec.len - 1) / 2)), 0.25);
@@ -377,7 +407,7 @@ async function fireAt(r, c) {
     resultP = new Promise((res) => { S.resultWaiter = { r, c, res }; });
     net.send({ t: 'fire', r, c });
   }
-  const [res] = await Promise.all([resultP, dropBomb(cellToWorld('enemy', r, c))]);
+  const [res] = await Promise.all([resultP, dropBomb(cellToWorld('enemy', r, c), S.navy)]);
   if (S.phase !== 'battle') return;
   S.enemyGrid[r][c] = res.hit ? 2 : 1;
   impact('enemy', res);
@@ -404,7 +434,7 @@ async function incomingFire(r, c) {
   if (S.mode === 'ai') S.ai.report(r, c, res.hit, res.sunk);
   setStatus('ENEMY TURN', `Incoming at ${coord(r, c)}!`, 'theirs');
   if (cam.view !== 'mine') { moveCamera('mine', 0.8); await sleep(500); }
-  await dropBomb(cellToWorld('mine', r, c));
+  await dropBomb(cellToWorld('mine', r, c), S.enemyNavy);
   if (S.phase !== 'battle') return;
   impact('mine', res);
   updateFleetUI();
@@ -425,13 +455,13 @@ function endGame(won) {
   } else {
     net.send({ t: 'reveal', ships: S.myShips.filter((s) => !s.sunk).map(({ key, name, len, r, c, horiz }) => ({ key, name, len, r, c, horiz })) });
   }
-  setStatus(won ? 'VICTORY' : 'DEFEAT', won ? 'The enemy fleet rests on the ocean floor.' : 'Your fleet has been destroyed.', won ? 'mine' : 'theirs');
+  setStatus(won ? 'VICTORY' : 'DEFEAT', won ? `The ${NAVIES[S.enemyNavy].fleet} rests on the ocean floor.` : 'Your fleet has been destroyed.', won ? 'mine' : 'theirs');
   toast(won ? 'VICTORY!' : 'DEFEAT', won ? '#ffcf6b' : '#ff5a3c', 2500);
   moveCamera('overview', 2.5);
   setTimeout(() => {
     if (S.phase !== 'over') return;
     $('message-title').textContent = won ? 'VICTORY!' : 'DEFEAT';
-    $('message-text').textContent = won ? 'You sank the entire enemy fleet. Glorious!' : 'Your fleet lies at the bottom of the sea. Revenge awaits.';
+    $('message-text').textContent = won ? `You sank the entire ${NAVIES[S.enemyNavy].fleet}. Victory in the Pacific!` : `The ${NAVIES[S.navy].fleet} lies at the bottom of the sea. Revenge awaits.`;
     show('btn-again', true);
     show('message', true);
   }, 3500);
@@ -469,6 +499,8 @@ function handleMessage(m) {
     S.remoteReadyRound = m.round;
     if (S.phase === 'waiting' && S.localReady && m.round === S.round) startBattle();
     else if (S.phase === 'placement' && m.round === S.round) $('status-text').textContent = 'Your opponent is ready and waiting for you!';
+  } else if (m.t === 'hello') {
+    if (!net.isHost && S.phase === 'menu') { applyNavy(otherNavy(m.navy)); startOnline(); }
   } else if (m.t === 'fire') {
     incomingFire(m.r, m.c);
   } else if (m.t === 'result') {
@@ -488,7 +520,7 @@ function hostGame() {
       $('host-code').textContent = code;
       $('host-status').textContent = 'Waiting for your friend to join...';
     },
-    () => startOnline(),
+    () => { applyNavy(S.navy); startOnline(); net.send({ t: 'hello', navy: S.navy }); },
     (err) => { $('host-status').textContent = 'Connection problem: ' + (err.type || err.message || err) + '. Try again.'; },
   );
 }
@@ -497,7 +529,8 @@ function joinGame() {
   const code = $('join-code').value.trim().toUpperCase();
   if (code.length !== 4) { $('join-status').textContent = 'Codes are 4 letters.'; return; }
   $('join-status').textContent = 'Connecting...';
-  net.join(code, () => startOnline(), (err) => {
+  net.onMessage = handleMessage;
+  net.join(code, () => { $('join-status').textContent = 'Connected! Receiving orders...'; }, (err) => {
     $('join-status').textContent = err.type === 'peer-unavailable' ? 'No game found with that code.' : 'Connection problem: ' + (err.type || err.message || err);
   });
 }
@@ -535,6 +568,23 @@ window.addEventListener('resize', () => {
   world.resize();
   if (!cam.orbit) { const v = viewFor(cam.view); cam.toPos.copy(v.pos); cam.toLook.copy(v.look); if (cam.t >= 1) { cam.pos.copy(v.pos); cam.look.copy(v.look); } }
 });
+
+const flags = { usn: flagURL('usn'), ijn: flagURL('ijn') };
+function applyNavy(id) {
+  S.navy = id; S.enemyNavy = otherNavy(id);
+  for (const b of document.querySelectorAll('#side-select button')) b.classList.toggle('selected', b.dataset.navy === id);
+}
+for (const b of document.querySelectorAll('#side-select button')) {
+  b.querySelector('img').src = flags[b.dataset.navy];
+  b.onclick = () => {
+    if (S.navy === b.dataset.navy) return;
+    applyNavy(b.dataset.navy);
+    try { localStorage.setItem('battleship-navy', S.navy); } catch (_) {}
+    audio.click();
+    if (S.phase === 'menu') { clearLayer(); for (const s of randomFleet(S.navy)) addShipModel('mine', s); for (const s of randomFleet(S.enemyNavy)) addShipModel('enemy', s); }
+  };
+}
+try { const saved = localStorage.getItem('battleship-navy'); if (NAVIES[saved]) applyNavy(saved); } catch (_) {}
 
 $('btn-ai').onclick = () => { S.mode = 'ai'; startPlacement(); };
 $('btn-host').onclick = hostGame;
@@ -583,7 +633,7 @@ function updateHover(t) {
   if (!spec) { if (ghost) ghost.visible = false; return; }
   if (ghostKey !== spec.key) {
     if (ghost) scene.remove(ghost);
-    ghost = makeGhost(createShipModel(spec.key, spec.len));
+    ghost = makeGhost(createShipModel(spec.key, spec.len, S.navy));
     ghostKey = spec.key;
     scene.add(ghost);
   }
@@ -631,6 +681,7 @@ function loop() {
       o.position.y = (o.userData.baseY ?? 0) + Math.sin(elapsed * 1.3 + b.phase) * 0.025 - e * 0.38;
       o.rotation.x = Math.sin(elapsed * 1.1 + b.phase) * 0.025 + e * 0.42;
       o.rotation.z = Math.sin(elapsed * 0.9 + b.phase * 2) * 0.012 + e * 0.1;
+      for (const f of o.userData.flags || []) f.rotation.y = Math.sin(elapsed * 3 + b.phase) * 0.35;
     } else if (o.userData.marker) {
       o.position.y = Math.sin(elapsed * 2 + o.userData.phase) * 0.03;
     }

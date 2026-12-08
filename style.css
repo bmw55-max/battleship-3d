@@ -24,6 +24,12 @@ button.link { background: none; border: none; color: #8fb8ff; text-decoration: u
 input#join-code { width: 100%; font-size: 2.2rem; text-align: center; letter-spacing: 12px; text-transform: uppercase; padding: 8px; border-radius: 8px; border: 1px solid rgba(160, 200, 255, 0.5); background: rgba(0, 10, 30, 0.8); color: #ffb36b; font-family: "Courier New", monospace; font-weight: 900; }
 .small { font-size: 0.85rem; opacity: 0.8; min-height: 1.2em; }
 .help { font-size: 0.8rem; opacity: 0.6; margin-top: 16px; line-height: 1.4; }
+#side-select { display: flex; gap: 8px; margin-bottom: 6px; }
+#side-select button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; font-size: 0.85rem; opacity: 0.6; }
+#side-select button.selected { opacity: 1; border-color: #ffb36b; box-shadow: 0 0 14px rgba(255, 150, 60, 0.45); }
+#side-select img { width: 54px; height: 36px; border-radius: 2px; box-shadow: 0 1px 4px #000; }
+.side-label { font-size: 0.8rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.7; }
+.fleet-panel h3 img.flag { width: 18px; height: 12px; vertical-align: -1px; margin-right: 4px; }
 #message-text { margin: 10px 0 14px; opacity: 0.9; }
 
 #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
@@ -46,7 +52,7 @@ input#join-code { width: 100%; font-size: 2.2rem; text-align: center; letter-spa
 #placement-controls, #view-controls { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; width: 96vw; }
 #btn-mute { position: fixed; bottom: 18px; right: 14px; z-index: 20; padding: 8px 12px; font-size: 0.9rem; }
 
-#toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%) scale(0.8); font-size: 3rem; font-weight: 900; letter-spacing: 6px; opacity: 0; pointer-events: none; z-index: 8; text-shadow: 0 0 20px currentColor, 0 4px 10px #000; transition: opacity 0.25s, transform 0.25s; white-space: nowrap; }
+#toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%) scale(0.8); font-size: 3rem; font-weight: 900; letter-spacing: 6px; opacity: 0; pointer-events: none; z-index: 8; text-shadow: 0 0 20px currentColor, 0 4px 10px #000; transition: opacity 0.25s, transform 0.25s; width: max-content; max-width: 94vw; text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
 @media (max-width: 700px) {

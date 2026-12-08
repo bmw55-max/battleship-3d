@@ -204,16 +204,51 @@ export function createWorld(canvas) {
   scene.add(createBoard('mine', 'YOUR FLEET', 0x3fb4ff));
   scene.add(createBoard('enemy', 'ENEMY WATERS', 0xff6a3a));
 
-  // Distant silhouettes: rocky islands on the horizon
-  const rockMat = new THREE.MeshStandardMaterial({ color: 0x1b1a22, roughness: 1, flatShading: true });
-  for (let i = 0; i < 9; i++) {
-    const rock = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), rockMat);
-    const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
-    const d = 110 + Math.random() * 70;
-    rock.position.set(Math.cos(a) * d, -1, Math.sin(a) * d);
-    rock.scale.set(6 + Math.random() * 14, 3 + Math.random() * 8, 6 + Math.random() * 10);
-    scene.add(rock);
-  }
+  // Tropical Pacific islands on the horizon
+  const islandMat = new THREE.MeshStandardMaterial({ color: 0x1f3a28, roughness: 1, flatShading: true });
+  const sandMat = new THREE.MeshStandardMaterial({ color: 0x8a7a5c, roughness: 1 });
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3626, roughness: 1 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x1d4a26, roughness: 0.9, side: THREE.DoubleSide, flatShading: true });
+  const palm = (h) => {
+    const g = new THREE.Group();
+    const lean = (Math.random() - 0.5) * 0.5;
+    let y = 0, x = 0;
+    for (let i = 0; i < 4; i++) {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.12 * h * (1 - i * 0.15), 0.14 * h * (1 - i * 0.15), h / 4, 6), trunkMat);
+      x += lean * (h / 4) * (i + 1) * 0.3;
+      seg.position.set(x, y + h / 8, 0); seg.rotation.z = -lean * (i + 1) * 0.3;
+      g.add(seg); y += h / 4;
+    }
+    for (let i = 0; i < 7; i++) {
+      const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.22 * h, 1.1 * h, 4, 1, true), leafMat);
+      leaf.scale.z = 0.15;
+      const piv = new THREE.Group(); piv.position.set(x, y, 0); piv.rotation.y = (i / 7) * Math.PI * 2;
+      leaf.position.x = 0.45 * h; leaf.rotation.z = -Math.PI / 2 - 0.5;
+      piv.add(leaf); g.add(piv);
+    }
+    return g;
+  };
+  const island = (a, d, size, palms) => {
+    const g = new THREE.Group();
+    const hill = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 2), islandMat);
+    hill.scale.set(size, size * (0.35 + Math.random() * 0.35), size * (0.6 + Math.random() * 0.5));
+    g.add(hill);
+    const beach = new THREE.Mesh(new THREE.CylinderGeometry(size * 1.15, size * 1.3, 0.6, 20), sandMat);
+    beach.scale.z = hill.scale.z / size; beach.position.y = 0.6; g.add(beach);
+    for (let i = 0; i < palms; i++) {
+      const p = palm(size * (0.12 + Math.random() * 0.06));
+      const pa = Math.random() * Math.PI * 2;
+      p.position.set(Math.cos(pa) * size * 0.85, 0.8, Math.sin(pa) * size * 0.85 * beach.scale.z);
+      g.add(p);
+    }
+    g.position.set(Math.cos(a) * d, -0.5, Math.sin(a) * d);
+    g.rotation.y = Math.random() * Math.PI;
+    scene.add(g);
+  };
+  for (let i = 0; i < 9; i++) island(-Math.PI / 2 + (Math.random() - 0.5) * 2.2, 120 + Math.random() * 70, 8 + Math.random() * 12, 0);
+  island(-Math.PI / 2 - 0.7, 70, 9, 6);
+  island(-Math.PI / 2 + 0.55, 85, 12, 8);
+  island(-Math.PI / 2 + 0.05, 150, 22, 10);
 
   return {
     renderer, scene, camera, ocean, sky, hemi,
