@@ -64,7 +64,14 @@ function onBoard(name, code) {
 }
 async function board(r, c, name = 'enemy', button = 'left') {
   const [x, y] = await onBoard(name, `return tile(${r}, ${c})`);
-  await mouse(x, y, button);
+  for (let i = 0; i < 150; i++) {
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    if (await state(`S.hover?.board === '${name}' && S.hover.r === ${r} && S.hover.c === ${c}`)) {
+      return mouse(x, y, button);
+    }
+    await defer(100);
+  }
+  throw Error(`Camera did not settle on ${name} tile ${r},${c}`);
 }
 function blockedTiles(name) {
   return onBoard(name, `
