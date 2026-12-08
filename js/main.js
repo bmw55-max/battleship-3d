@@ -353,14 +353,14 @@ function startBattle() {
   setTimeout(() => setTurn(meFirst ? 'me' : 'them'), 600);
 }
 
-function setTurn(who) {
+function setTurn(who, again = false) {
   if (S.phase !== 'battle') return;
   S.turn = who;
   if (who === 'me') {
-    setStatus('YOUR TURN', 'Pick a target in enemy waters and drop a bomb.', 'mine');
+    setStatus('YOUR TURN', again ? 'Direct hit! Fire again.' : 'Pick a target in enemy waters and drop a bomb.', 'mine');
     moveCamera('enemy');
   } else {
-    setStatus('ENEMY TURN', 'The enemy is taking aim at your fleet...', 'theirs');
+    setStatus('ENEMY TURN', again ? 'The enemy scored a hit and fires again...' : 'The enemy is taking aim at your fleet...', 'theirs');
     moveCamera('mine');
     if (S.mode === 'ai') setTimeout(aiFire, 1700);
   }
@@ -386,7 +386,7 @@ async function fireAt(r, c) {
   if (res.over) { await sleep(2200); return endGame(true); }
   await sleep(res.sunk ? 2400 : 1700);
   S.busy = false;
-  setTurn('them');
+  setTurn(res.hit ? 'me' : 'them', res.hit);
 }
 
 function aiFire() {
@@ -411,7 +411,7 @@ async function incomingFire(r, c) {
   if (res.over) { await sleep(2200); return endGame(false); }
   await sleep(res.sunk ? 2400 : 1700);
   S.busy = false;
-  setTurn('me');
+  setTurn(res.hit ? 'them' : 'me', res.hit);
 }
 
 function endGame(won) {
