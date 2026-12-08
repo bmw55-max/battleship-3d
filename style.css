@@ -40,6 +40,7 @@ input#join-code { width: 100%; font-size: 2.2rem; text-align: center; letter-spa
 #turn-indicator.theirs { color: #7fb6ff; }
 #status-text { margin-top: 6px; font-size: 0.95rem; text-shadow: 0 1px 4px #000; min-height: 1.3em; }
 
+#btn-fleets { display: none; }
 #fleets { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; }
 .fleet-panel { background: rgba(5, 15, 32, 0.6); border: 1px solid rgba(140, 190, 255, 0.2); border-radius: 8px; padding: 8px 12px; min-width: 150px; font-size: 0.82rem; }
 .fleet-panel h3 { font-size: 0.75rem; letter-spacing: 2px; text-transform: uppercase; opacity: 0.7; margin-bottom: 4px; }
@@ -96,19 +97,54 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
 #toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%) scale(0.8); font-size: 3rem; font-weight: 900; letter-spacing: 6px; opacity: 0; pointer-events: none; z-index: 8; text-shadow: 0 0 20px currentColor, 0 4px 10px #000; transition: opacity 0.25s, transform 0.25s; width: max-content; max-width: 94vw; text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-@media (max-width: 700px) {
-  #fleets { top: 108px; }
+@media (max-width: 700px), (max-height: 450px) and (min-aspect-ratio: 3/2) {
+  #hud:has(#view-controls:not(.hidden)) #btn-fleets { display: block; position: absolute; top: 104px; left: 50%; translate: -50% 0; padding: 6px 10px; }
+  body:not(.command) #fleets { display: none; top: 140px; }
+  #hud:has(#view-controls:not(.hidden)) #btn-fleets[aria-expanded="true"] + #fleets { display: flex; }
+  #placement-controls, #view-controls { bottom: 60px; }
   #powers button { padding: 6px 7px; font-size: 0.75rem; }
-  #powers { bottom: 62px; }
-  #cmd-panel button { padding: 7px 9px; font-size: 0.8rem; }
-  #cmd-info { font-size: 0.72rem; }
-  #btn-music { bottom: auto; top: 8px; right: 8px; padding: 6px 9px; font-size: 0.75rem; }
-  #btn-music #song-name { display: none; }
-  #btn-mute { bottom: auto; top: 8px; left: 8px; right: auto; padding: 6px 9px; font-size: 0.75rem; }
-  #music-panel { bottom: auto; top: 48px; right: 8px; }
-  body.command #fleets { display: none; }
-  .fleet-panel { min-width: 0; font-size: 0.7rem; padding: 6px 8px; }
-  .fleet-panel li .pips { display: none; }
+  #powers { bottom: 106px; }
+  body:not(.command) #btn-music { bottom: 18px; left: 14px; right: auto; }
+  body:not(.command) #music-panel { bottom: 60px; left: 14px; right: auto; }
+  .fleet-panel { min-width: 0; font-size: 0.7rem; padding: 6px 8px; pointer-events: auto; }
+  body:not(.command) .fleet-panel li .pips { display: none; }
   #toast { font-size: 2rem; }
   .panel h1 { font-size: 1.8rem; }
+}
+
+@media (max-width: 700px) {
+  #cmd-panel button { padding: 7px 9px; font-size: 0.8rem; }
+  #cmd-info { font-size: 0.72rem; }
+  body.command #btn-music { bottom: auto; top: 8px; right: 8px; padding: 6px 9px; font-size: 0.75rem; }
+  body.command #btn-music #song-name { display: none; }
+  body.command #btn-mute { bottom: auto; top: 8px; left: 8px; right: auto; padding: 6px 9px; font-size: 0.75rem; }
+  body.command #music-panel { bottom: auto; top: 48px; right: 8px; }
+  body.command #fleets { display: none; }
+}
+
+@media (min-width: 701px) and (height > 450px) {
+  #hud { --battle-controls-inset: 104px; }
+  #powers { bottom: 56px; }
+  #placement-controls, #view-controls { bottom: 8px; }
+  #hud:has(:is(#placement-controls, #view-controls):not(.hidden)) ~ #btn-music {
+    bottom: 18px; left: 14px; right: auto; max-width: calc((100vw - 400px) / 2 - 22px);
+  }
+  #hud:has(:is(#placement-controls, #view-controls):not(.hidden)) ~ #music-panel { bottom: 60px; left: 14px; right: auto; }
+}
+
+@media (max-height: 450px) and (min-aspect-ratio: 3/2) {
+  :root { --hud-rail: min(22vw, 145px, calc((100vw - 102vh) / 2 - 8px)); }
+  body:not(.command) #status-bar { width: calc(100% - 2 * var(--hud-rail) - 24px); }
+  #hud:has(#view-controls:not(.hidden)) #btn-fleets { top: 12px; left: auto; right: 8px; translate: none; width: var(--hud-rail); }
+  #placement-controls, #view-controls, #powers {
+    bottom: auto; transform: none; width: var(--hud-rail); flex-direction: column; align-items: stretch;
+  }
+  #placement-controls, #view-controls { top: 54px; left: auto; right: 8px; }
+  #placement-controls button, #view-controls button { padding: 7px 6px; }
+  #powers { top: 12px; left: 8px; }
+  body:not(.command) #btn-music { max-width: var(--hud-rail); left: 8px; bottom: 8px; }
+  body:not(.command) #btn-mute { right: 8px; bottom: 8px; }
+  body:not(.command) #fleets { top: 54px; left: 8px; right: 8px; }
+  body:not(.command) .fleet-panel { width: var(--hud-rail); max-height: calc(100vh - 106px); overflow-y: auto; }
+  #hud:has(#btn-fleets[aria-expanded="true"]) :is(#view-controls, #powers) { visibility: hidden; }
 }

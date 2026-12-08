@@ -32,6 +32,14 @@ python3 -m http.server 8080
 ```
 Then open http://localhost:8080.
 
+## Browser playtest
+With the local server running, start Chrome with a separate test profile and run the smoke test with Node.js 22 or later:
+```sh
+google-chrome --user-data-dir="$HOME/.battleship-test" --remote-debugging-port=9222
+node tests/playtest.mjs
+```
+The test resets the local US Navy campaign in that test profile. Set `SCREENSHOTS` to a directory to save the tested views.
+
 ## Tech
 - [three.js](https://threejs.org/) r160 (vendored in `vendor/`)
 - PeerJS 1.5.4 (vendored in `vendor/`)

@@ -122,8 +122,17 @@ function viewFor(target) {
   const cx = overview ? 0 : BOARD_X[target];
   const vfov = (camera.fov * Math.PI) / 180;
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-  const d = Math.max(W / 2 / Math.tan(hfov / 2), H / 2 / Math.tan(vfov / 2)) * 1.08;
+  const bottomInset = !overview && S.phase === 'battle'
+    ? parseFloat(getComputedStyle($('hud')).getPropertyValue('--battle-controls-inset')) || 0 : 0;
+  const framingHeight = innerHeight - bottomInset;
+  const halfV = Math.tan(vfov / 2);
+  const d = Math.max(W / 2 / Math.tan(hfov / 2), H / 2 / halfV * innerHeight / framingHeight) * 1.08;
   const look = new THREE.Vector3(cx, 0, -0.6);
+  if (bottomInset) {
+    const statusBottom = $('status-bar').getBoundingClientRect().bottom;
+    const lift = (bottomInset - statusBottom) / innerHeight * d * halfV;
+    look.addScaledVector(new THREE.Vector3(0, -0.67, 0.74).normalize(), lift);
+  }
   const pos = look.clone().add(new THREE.Vector3(0, 0.74, 0.67).normalize().multiplyScalar(d));
   return { pos, look };
 }
@@ -160,6 +169,7 @@ function flashScreen(a = 0.4) {
 }
 function navyLabel(id) { return `<img class="flag" src="${flags[id]}" alt=""> ${NAVIES[id].name}`; }
 function updateFleetUI() {
+  if (S.phase === 'placement') updatePlacementStatus();
   $('my-fleet-title').innerHTML = navyLabel(S.navy);
   $('enemy-fleet-title').innerHTML = navyLabel(S.enemyNavy);
   $('my-fleet-list').innerHTML = S.roster.map((f) => {
@@ -397,6 +407,7 @@ function recordKill(attacker) {
 // ---------------- Game flow ----------------
 function resetBoards() {
   clearLayer();
+  setFleetListsOpen(false);
   Object.assign(S, {
     myShips: [], myGrid: emptyGrid(), enemyGrid: emptyGrid(), enemySunk: [], revealed: new Set(),
     turn: null, busy: false, localReady: false, pendingIncoming: [], resultWaiter: null, selectedKey: null,
@@ -443,7 +454,6 @@ function startPlacement() {
   show('menu', false); show('message', false); show('hud', true);
   show('placement-controls', true); show('view-controls', false);
   $('btn-ready').disabled = true;
-  setStatus('DEPLOY YOUR FLEET', S.mode === 'story' ? `${LOCATIONS[S.front].name}: put ships on water and land units on the island. R or right-click rotates.` : 'Click your grid to place ships. Press R or right-click to rotate. Click a placed ship to move it.');
   moveCamera('mine', 1.8);
   audio.setIntensity(0);
   updateFleetUI();
@@ -452,6 +462,15 @@ function startPlacement() {
 function currentPlacingSpec() {
   if (S.selectedKey) return S.roster.find((f) => f.key === S.selectedKey);
   return S.roster.find((f) => !S.myShips.some((s) => s.key === f.key));
+}
+
+function updatePlacementStatus() {
+  const spec = currentPlacingSpec();
+  const count = `${S.myShips.length}/${S.roster.length} deployed`;
+  const next = spec ? `Place ${shipName(S.navy, spec.key)} on ${spec.kind === 'land' ? 'land' : 'water'}.`
+    : 'Ready for battle. Select any piece to move it.';
+  const opponent = S.mode === 'online' && S.remoteReadyRound === S.round ? ' Your opponent is ready.' : '';
+  setStatus('DEPLOY YOUR FLEET', `${count} · ${next}${opponent}`);
 }
 
 function rotate() {
@@ -687,8 +706,12 @@ async function finishVolley(attacker, results, label) {
 }
 
 async function useStrike(kind, r0, c0) {
-  S.powers.me[kind]--; S.armed = null; S.busy = true; updatePowersUI();
   const cells = kind === 'nuke' ? unknownCells(S.enemyGrid) : areaCells(r0, c0, 3).filter(([r, c]) => S.enemyGrid[r][c] === 0);
+  if (!cells.length) {
+    setStatus('YOUR TURN', 'No new targets in that area. Pick another area or select Air Strike again to cancel.', 'mine');
+    return;
+  }
+  S.powers.me[kind]--; S.armed = null; S.busy = true; updatePowersUI();
   for (const [r, c] of cells) S.enemyGrid[r][c] = 9;
   const resultsP = isLocal() ? Promise.resolve(cells.map(([r, c]) => resolveShot(S.aiShips, r, c)))
     : waitFor('strikeResult', { t: 'strike', kind, cells }).then((m) => m.results);
@@ -755,8 +778,13 @@ function armPower(kind) {
   if (S.phase !== 'battle' || S.turn !== 'me' || S.busy || !S.powers.me[kind]) return;
   audio.click();
   if (kind === 'nuke') return useStrike('nuke');
-  S.armed = S.armed === kind ? null : kind;
-  setStatus('YOUR TURN', S.armed ? `${POWERS[kind].name}: pick an area in enemy waters. Right-click to cancel.` : 'Pick a target in enemy waters and drop a bomb.', 'mine');
+  setArmedPower(S.armed === kind ? null : kind);
+  if (S.armed && cam.view !== 'enemy') moveCamera('enemy');
+}
+
+function setArmedPower(kind) {
+  S.armed = kind;
+  setStatus('YOUR TURN', kind ? `${POWERS[kind].name}: pick an area in enemy waters. Select the power again to cancel.` : 'Pick a target in enemy waters and drop a bomb.', 'mine');
   updatePowersUI();
 }
 
@@ -891,7 +919,7 @@ function handleMessage(m) {
   if (m.t === 'ready') {
     S.remoteReadyRound = m.round;
     if (S.phase === 'waiting' && S.localReady && m.round === S.round) startBattle();
-    else if (S.phase === 'placement' && m.round === S.round) $('status-text').textContent = 'Your opponent is ready and waiting for you!';
+    else if (S.phase === 'placement' && m.round === S.round) updatePlacementStatus();
   } else if (m.t === 'hello') {
     if (!net.isHost && S.phase === 'menu') { applyNavy(otherNavy(m.navy)); startOnline(); }
   } else if (m.t === 'fire') {
@@ -952,6 +980,10 @@ function commandCell(e) {
   updatePointer(e);
   return raycaster.ray.intersectPlane(gridPlane, hitPt) ? command.pickCell(hitPt) : null;
 }
+function setFleetListsOpen(open) {
+  $('btn-fleets').setAttribute('aria-expanded', open);
+}
+
 canvas.addEventListener('pointermove', (e) => { if (command.active) return command.onHover(commandCell(e)); updatePointer(e); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
@@ -961,8 +993,13 @@ canvas.addEventListener('pointerdown', (e) => {
     command.onHover(cell);
     return command.onClick(cell);
   }
+  if (!e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
   updatePointer(e);
-  if (e.button === 2) { if (S.armed) { S.armed = null; updatePowersUI(); return setStatus('YOUR TURN', 'Pick a target in enemy waters and drop a bomb.', 'mine'); } return rotate(); }
+  const fleetButton = $('btn-fleets');
+  if (e.button === 0 && S.hover && fleetButton.getAttribute('aria-expanded') === 'true' && fleetButton.offsetParent) {
+    return setFleetListsOpen(false);
+  }
+  if (e.button === 2) return S.armed ? setArmedPower(null) : rotate();
   if (S.phase === 'placement') return placementClick();
   const h = S.hover;
   if (S.armed && S.phase === 'battle' && S.turn === 'me' && !S.busy && h && h.board === 'enemy') {
@@ -978,7 +1015,7 @@ window.addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') return;
   cheatKey(e.key);
   if (e.key === 'r' || e.key === 'R') rotate();
-  if (e.key === 'Escape' && S.armed) { S.armed = null; updatePowersUI(); }
+  if (e.key === 'Escape' && S.armed) setArmedPower(null);
   if (e.key === 'Enter' && !$('menu-join').classList.contains('hidden')) joinGame();
 });
 window.addEventListener('resize', () => {
@@ -1031,6 +1068,7 @@ $('btn-clear').onclick = clearPlacement;
 $('btn-ready').onclick = ready;
 $('btn-again').onclick = playAgain;
 $('btn-menu').onclick = goMenu;
+$('btn-fleets').onclick = (e) => setFleetListsOpen(e.currentTarget.getAttribute('aria-expanded') !== 'true');
 $('btn-view-mine').onclick = () => moveCamera('mine', 0.9);
 $('btn-view-enemy').onclick = () => moveCamera('enemy', 0.9);
 $('btn-mute').onclick = () => {
@@ -1293,4 +1331,4 @@ if (joinParam) {
   $('join-code').value = joinParam.toUpperCase().slice(0, 4);
   joinGame();
 }
-window.__battleship = { S, audio, command, camera, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };
+window.__battleship = { S, audio, command, camera, cam, boards: world.boards, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };
