@@ -38,6 +38,16 @@
       <button id="btn-clear">Clear</button>
       <button id="btn-ready" class="primary" disabled>Ready for Battle</button>
     </div>
+    <div id="cmd-panel" class="hidden">
+      <div id="cmd-deploy"><button id="cmd-shuffle">Shuffle Fleet</button><button id="cmd-begin" class="primary">Start Battle</button><button id="cmd-quit2">Main Menu</button></div>
+      <div id="cmd-battle">
+        <div id="cmd-info"><b id="cmd-ship"></b> <span id="cmd-desc"></span></div>
+        <div class="row">
+          <button id="cmd-move">Move</button><button id="cmd-fire">Fire</button><button id="cmd-raid">Air Raid</button>
+          <button id="cmd-launch">Launch</button><button id="cmd-end" class="primary">End Turn</button><button id="cmd-quit">Quit</button>
+        </div>
+      </div>
+    </div>
     <div id="powers" class="hidden">
       <div id="streak" title="Kill streak (tap to enter a cheat code)">Streak <b id="streak-count">0</b><small id="score"></small></div>
       <button id="pw-recon">Spy Plane <span>0</span></button>
@@ -71,6 +81,7 @@
           <button data-navy="ijn"><img alt="" />Imperial Japanese Navy</button>
         </div>
         <button id="btn-story" class="big primary">Story Mode: Pacific War</button>
+        <button id="btn-command" class="big">Fleet Command <small class="new">NEW</small></button>
         <button id="btn-ai" class="big">Play vs Computer</button>
         <button id="btn-host" class="big">Create Online Game</button>
         <button id="btn-join-open" class="big">Join Online Game</button>

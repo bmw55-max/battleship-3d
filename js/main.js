@@ -7,6 +7,7 @@ import { Effects } from './effects.js';
 import { AudioEngine, SONGS } from './audio.js';
 import { songStore } from './songstore.js';
 import { AI } from './ai.js';
+import { FleetCommand } from './command.js';
 import { Net } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -109,6 +110,13 @@ const cam = { pos: new THREE.Vector3(0, 12, 26), look: new THREE.Vector3(), from
   toPos: new THREE.Vector3(), toLook: new THREE.Vector3(), t: 1, dur: 1.2, orbit: true, angle: 0, view: 'overview' };
 
 function viewFor(target) {
+  if (target === 'command') {
+    const vfov = (camera.fov * Math.PI) / 180;
+    const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
+    const d = Math.max(12.5 / 2 / Math.tan(hfov / 2), 17.5 / 2 / Math.tan(vfov / 2)) * 1.05;
+    const look = new THREE.Vector3(0, 0, 1.3);
+    return { look, pos: look.clone().add(new THREE.Vector3(0, 1, 0.42).normalize().multiplyScalar(d)) };
+  }
   const overview = target === 'overview';
   const W = overview ? 27 : 13.5, H = overview ? 13 : 12.5;
   const cx = overview ? 0 : BOARD_X[target];
@@ -402,6 +410,7 @@ function resetBoards() {
 
 function goMenu() {
   net.destroy();
+  stopCommand();
   resetBoards();
   S.phase = 'menu';
   // decorative fleets
@@ -869,6 +878,7 @@ function showBriefing() {
 }
 
 function playAgain() {
+  if (S.mode === 'command') return startCommand();
   if (S.mode === 'story') return showBriefing();
   if (S.mode === 'online') {
     if (!net.conn) return goMenu();
@@ -957,9 +967,19 @@ function updatePointer(e) {
   S.hover = raycaster.ray.intersectPlane(gridPlane, hitPt) ? worldToCell(hitPt) : null;
 }
 
-canvas.addEventListener('pointermove', updatePointer);
+function commandCell(e) {
+  updatePointer(e);
+  return raycaster.ray.intersectPlane(gridPlane, hitPt) ? command.pickCell(hitPt) : null;
+}
+canvas.addEventListener('pointermove', (e) => { if (command.active) return command.onHover(commandCell(e)); updatePointer(e); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
+  if (command.active) {
+    const cell = commandCell(e);
+    if (e.button === 2) return command.select(command.sel);
+    command.onHover(cell);
+    return command.onClick(cell);
+  }
   if (!e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
   updatePointer(e);
   if (e.button === 2) return S.armed ? setArmedPower(null) : rotate();
@@ -1182,6 +1202,7 @@ function loop() {
   }
   spotMat.opacity = 0.45 + Math.sin(elapsed * 5) * 0.2;
   updateHover(elapsed);
+  command.update(dt, elapsed);
   updateLightning(dt);
 
   if (cam.orbit) {
@@ -1200,6 +1221,93 @@ function loop() {
   renderer.render(scene, camera);
 }
 
+// ---------------- Fleet Command ----------------
+const command = new FleetCommand({
+  scene, fx, audio, animations, sleep, dropBomb,
+  ui: {
+    setStatus, toast, flash: flashScreen,
+    panel(state) {
+      show('cmd-panel', state !== 'none');
+      show('cmd-deploy', state === 'deploy');
+      show('cmd-battle', state === 'battle' || state === 'wait');
+    },
+    fleet: renderCommandUI,
+    gameOver(won, text) {
+      audio.stinger(won ? 'victory' : 'defeat');
+      audio.setIntensity(0);
+      setStatus(won ? 'VICTORY' : 'DEFEAT', text, won ? 'mine' : 'theirs');
+      toast(won ? 'VICTORY!' : 'DEFEAT', won ? '#ffcf6b' : '#ff5a3c', 2500);
+      setTimeout(() => {
+        if (!command.active) return;
+        $('message-title').textContent = won ? 'VICTORY!' : 'DEFEAT';
+        $('message-text').textContent = text;
+        $('btn-again').textContent = 'Play Again';
+        show('btn-again', true); show('message', true);
+      }, 3000);
+    },
+  },
+});
+function renderCommandUI(cmd) {
+  const li = (s, mine) => {
+    const pips = mine ? '■'.repeat(s.len - s.hits.size) + '□'.repeat(s.hits.size) : '■'.repeat(s.len);
+    const extra = mine && s.key === 'carrier' ? `<small>${s.planes} planes</small>` : '';
+    const cls = [s.sunk ? 'sunk' : '', mine && cmd.sel === s ? 'sel' : '', mine && s.acted && cmd.turn === 'me' ? 'done' : ''].join(' ');
+    return `<li class="${cls}"><span>${s.name}${extra}</span><span class="pips">${pips}</span></li>`;
+  };
+  $('my-fleet-list').innerHTML = cmd.ships.filter((s) => s.side === 'me').map((s) => li(s, true)).join('');
+  $('enemy-fleet-list').innerHTML = cmd.ships.filter((s) => s.side === 'ai').map((s) => li(s, false)).join('');
+  const s = cmd.sel, myTurn = cmd.phase === 'battle' && cmd.turn === 'me' && !cmd.busy;
+  if (s) {
+    $('cmd-ship').textContent = `${s.name}${s.acted ? ' (orders given)' : ''}`;
+    const sp = s.spec;
+    $('cmd-desc').textContent = `${sp.desc} Moves ${sp.move}${sp.range ? `, range ${sp.range}` : ''}.${cmd.mode === 'raid' ? ` Pick up to ${Math.min(3, s.planes)} targets.` : ''}`;
+  } else {
+    $('cmd-ship').textContent = myTurn ? 'Select a ship' : cmd.phase === 'battle' ? 'Enemy turn' : '';
+    $('cmd-desc').textContent = myTurn ? 'Click one of your ships in the blue waters.' : '';
+  }
+  const can = myTurn && s && !s.acted;
+  const isCarrier = s && s.key === 'carrier';
+  $('cmd-move').disabled = !can;
+  $('cmd-fire').disabled = !can || isCarrier;
+  $('cmd-raid').disabled = !can || !isCarrier || s.planes <= 0;
+  $('cmd-launch').disabled = !(can && cmd.mode === 'raid' && cmd.raid.length);
+  $('cmd-fire').classList.toggle('hidden', !!isCarrier);
+  $('cmd-raid').classList.toggle('hidden', !isCarrier);
+  $('cmd-launch').classList.toggle('hidden', !isCarrier);
+  $('cmd-end').disabled = !myTurn;
+  for (const [id, m] of [['cmd-move', 'move'], ['cmd-fire', 'fire'], ['cmd-raid', 'raid']]) $(id).classList.toggle('on', cmd.mode === m && !!can);
+}
+function startCommand() {
+  net.destroy();
+  resetBoards();
+  S.mode = 'command'; S.phase = 'command';
+  world.boards.mine.visible = world.boards.enemy.visible = false;
+  for (const id of ['menu', 'message', 'placement-controls', 'view-controls', 'powers', 'briefing']) show(id, false);
+  show('hud', true);
+  $('my-fleet-title').innerHTML = navyLabel(S.navy);
+  $('enemy-fleet-title').innerHTML = navyLabel(S.enemyNavy);
+  document.body.classList.add('command');
+  moveCamera('command', 1.6);
+  command.start(S.navy, S.enemyNavy);
+}
+function stopCommand() {
+  if (!command.active) return;
+  command.stop();
+  fx.clearFires();
+  document.body.classList.remove('command');
+  world.boards.mine.visible = world.boards.enemy.visible = true;
+  show('cmd-panel', false);
+}
+$('btn-command').onclick = startCommand;
+$('cmd-shuffle').onclick = () => command.shuffle();
+$('cmd-begin').onclick = () => command.begin();
+$('cmd-move').onclick = () => command.setMode('move');
+$('cmd-fire').onclick = () => command.setMode('fire');
+$('cmd-raid').onclick = () => command.setMode('raid');
+$('cmd-launch').onclick = () => command.launch();
+$('cmd-end').onclick = () => command.endTurn();
+$('cmd-quit').onclick = $('cmd-quit2').onclick = goMenu;
+
 // ---------------- Boot ----------------
 goMenu();
 loop();
@@ -1209,4 +1317,4 @@ if (joinParam) {
   $('join-code').value = joinParam.toUpperCase().slice(0, 4);
   joinGame();
 }
-window.__battleship = { S, audio, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };
+window.__battleship = { S, audio, command, camera, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };
