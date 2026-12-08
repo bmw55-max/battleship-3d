@@ -122,9 +122,14 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
   body.command #fleets { display: none; }
 }
 
-@media (min-width: 701px) {
-  #powers { top: 76px; bottom: auto; }
+@media (min-width: 701px) and (height > 450px) {
+  #hud { --battle-controls-inset: 104px; }
+  #powers { bottom: 56px; }
   #placement-controls, #view-controls { bottom: 8px; }
+  #hud:has(:is(#placement-controls, #view-controls):not(.hidden)) ~ #btn-music {
+    bottom: 18px; left: 14px; right: auto; max-width: calc((100vw - 400px) / 2 - 22px);
+  }
+  #hud:has(:is(#placement-controls, #view-controls):not(.hidden)) ~ #music-panel { bottom: 60px; left: 14px; right: auto; }
 }
 
 @media (max-height: 450px) and (min-aspect-ratio: 3/2) {

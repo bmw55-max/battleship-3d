@@ -171,6 +171,7 @@ function createBoard(board, title, accent) {
     const n = textSprite(String(i + 1)); n.position.set(cx - 4.5 + i, 0.3, -5.7); g.add(n);
   }
   const t = textSprite(title, { size: 80, scale: 0.9, color: board === 'mine' ? '#9fd8ff' : '#ffb38a', glow: board === 'mine' ? 'rgba(60,160,255,0.9)' : 'rgba(255,90,40,0.9)' });
+  t.name = 'board-title';
   t.position.set(cx, 0.9, -6.8);
   g.add(t);
   return g;

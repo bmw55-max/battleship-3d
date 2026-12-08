@@ -122,8 +122,17 @@ function viewFor(target) {
   const cx = overview ? 0 : BOARD_X[target];
   const vfov = (camera.fov * Math.PI) / 180;
   const hfov = 2 * Math.atan(Math.tan(vfov / 2) * camera.aspect);
-  const d = Math.max(W / 2 / Math.tan(hfov / 2), H / 2 / Math.tan(vfov / 2)) * 1.08;
+  const bottomInset = !overview && S.phase === 'battle'
+    ? parseFloat(getComputedStyle($('hud')).getPropertyValue('--battle-controls-inset')) || 0 : 0;
+  const framingHeight = innerHeight - bottomInset;
+  const halfV = Math.tan(vfov / 2);
+  const d = Math.max(W / 2 / Math.tan(hfov / 2), H / 2 / halfV * innerHeight / framingHeight) * 1.08;
   const look = new THREE.Vector3(cx, 0, -0.6);
+  if (bottomInset) {
+    const statusBottom = $('status-bar').getBoundingClientRect().bottom;
+    const lift = (bottomInset - statusBottom) / innerHeight * d * halfV;
+    look.addScaledVector(new THREE.Vector3(0, -0.67, 0.74).normalize(), lift);
+  }
   const pos = look.clone().add(new THREE.Vector3(0, 0.74, 0.67).normalize().multiplyScalar(d));
   return { pos, look };
 }
@@ -1322,4 +1331,4 @@ if (joinParam) {
   $('join-code').value = joinParam.toUpperCase().slice(0, 4);
   joinGame();
 }
-window.__battleship = { S, audio, command, camera, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };
+window.__battleship = { S, audio, command, camera, cam, boards: world.boards, fireAt, fx, cellToWorld, useRecon, useStrike, tryCheat, timeScale: 1 };

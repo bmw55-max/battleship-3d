@@ -48,17 +48,19 @@ async function click(id) {
   const [x, y] = await run('(() => { const el = document.getElementById(' + JSON.stringify(id) + '); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()');
   await mouse(x, y);
 }
-function onBoard(name, code) {
-  return run(`(async () => {
-    const T = await import('./vendor/three.module.js');
-    const aspect = innerWidth / innerHeight, t = Math.tan(25 * Math.PI / 180), d = Math.max(6.75 / (t * aspect), 6.25 / t) * 1.08;
-    const cx = '${name}' === 'mine' ? -7 : 7;
-    const look = new T.Vector3(cx, 0, -0.6), cam = new T.PerspectiveCamera(50, aspect, 0.1, 1000);
-    cam.position.copy(look).add(new T.Vector3(0, 0.74, 0.67).normalize().multiplyScalar(d));
-    cam.lookAt(look); cam.updateMatrixWorld();
-    function tile(r, c) {
-      const p = new T.Vector3(cx - 4.5 + c, 0.13, -4.5 + r).project(cam);
+async function onBoard(name, code) {
+  await until(`window.__battleship.cam.view === '${name}' && window.__battleship.cam.t === 1`);
+  return run(`(() => {
+    const { camera, boards, cellToWorld } = window.__battleship;
+    const board = '${name}';
+    function screen(p) {
+      p.project(camera);
       return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2];
+    }
+    function tile(r, c) {
+      const p = cellToWorld(board, r, c);
+      p.y = 0.13;
+      return screen(p);
     }
     ${code}
   })()`);
@@ -82,6 +84,29 @@ function blockedTiles(name) {
       if (el?.id !== 'scene') blocked.push('ABCDEFGHIJ'[r] + (c + 1) + ':' + (el?.closest('[id]')?.id || el?.tagName));
     }
     return blocked;
+  `);
+}
+function overlappingPowers(name) {
+  return onBoard(name, `
+    const panels = [...document.querySelectorAll('.fleet-panel')].map(el => [el.id, el.getBoundingClientRect()]);
+    const labels = Object.entries(boards).map(([side, group]) => {
+      const label = group.getObjectByName('board-title');
+      const center = label.getWorldPosition(label.position.clone());
+      const right = center.clone().setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(label.scale.x / 2);
+      const up = center.clone().setFromMatrixColumn(camera.matrixWorld, 1).multiplyScalar(label.scale.y / 2);
+      const [left, top] = screen(center.clone().sub(right).add(up));
+      const [r, bottom] = screen(center.clone().add(right).sub(up));
+      return [side + ' board title', { left, top, right: r, bottom }];
+    });
+    const overlaps = [];
+    for (const el of document.querySelectorAll('#powers > *')) {
+      const r = el.getBoundingClientRect();
+      for (const [id, other] of [...panels, ...labels]) {
+        if (Math.max(r.left, other.left) < Math.min(r.right, other.right) &&
+            Math.max(r.top, other.top) < Math.min(r.bottom, other.bottom)) overlaps.push(el.id + ':' + id);
+      }
+    }
+    return overlaps;
   `);
 }
 async function resize(width, height) {
@@ -125,7 +150,7 @@ async function snap(name) {
 }
 const shortDesktopSizes = [[800, 360], [1024, 320]];
 const landscapeSizes = [[667, 375], [568, 320], [740, 360], ...shortDesktopSizes];
-const desktopSizes = [[900, 590], [1024, 640], [1280, 720]];
+const desktopSizes = [[800, 560], [800, 720], [900, 590], [1024, 640], [1100, 720], [1280, 720]];
 const storySizes = [...desktopSizes, ...shortDesktopSizes];
 const describeSizes = (sizes) => sizes.map(([w, h]) => `${w}×${h}`).join(', ');
 async function checkBoardSizes(name, sizes, withFleetLists = false) {
@@ -142,6 +167,25 @@ async function checkBoardSizes(name, sizes, withFleetLists = false) {
       if (width === 667) await snap('landscape-battle');
     }
   }
+}
+async function checkDesktopBattle(mode) {
+  for (const name of ['enemy', 'mine']) {
+    if (name === 'mine') await click('btn-view-mine');
+    for (const [width, height] of desktopSizes) {
+      await resize(width, height);
+      assert.deepEqual(await blockedTiles(name), [], `${mode} ${width}×${height} ${name} tiles blocked`);
+      assert.deepEqual(await run(overlappingAudio), [], `${mode} ${width}×${height} controls overlap audio`);
+      assert.deepEqual(await overlappingPowers(name), [], `${mode} ${width}×${height} ${name} powers overlap HUD`);
+      if (mode === 'Classic' && name === 'enemy' && width === 900) {
+        await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 });
+        await until('!document.querySelector("#toast").classList.contains("show")');
+        await snap('desktop-900x590-hud');
+      }
+    }
+  }
+  await click('btn-view-enemy');
+  await until('window.__battleship.cam.view === "enemy" && window.__battleship.cam.t === 1');
+  console.log(`${mode}: powers clear of fleet panels, board labels and all 100 tile centers in both views at ${describeSizes(desktopSizes)}`);
 }
 try {
   await send('Page.enable'); await send('Runtime.enable');
@@ -171,7 +215,7 @@ try {
   await resize(1280, 800);
   await ready();
   await checkBoardSizes('enemy', landscapeSizes, true);
-  await checkBoardSizes('enemy', desktopSizes);
+  await checkDesktopBattle('Classic');
   await resize(1280, 800);
   console.log(`Classic: all 100 tile centers clear in placement and battle at ${describeSizes([...landscapeSizes, ...desktopSizes])}`);
   const piece = await state('S.aiShips.find(x => x.len === 2).cells');
@@ -244,7 +288,8 @@ try {
   await defer(800);
   await snap('mobile-story-placement');
   await ready();
-  await checkBoardSizes('enemy', storySizes);
+  await checkBoardSizes('enemy', shortDesktopSizes);
+  await checkDesktopBattle('Story');
   await resize(320, 568);
   console.log(`Story: all 100 tile centers clear in placement and battle at ${describeSizes(storySizes)}`);
   assert.deepEqual(await run(overlappingAudio), []);
