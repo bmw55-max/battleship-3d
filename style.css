@@ -88,7 +88,7 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
 #toast { position: fixed; top: 38%; left: 50%; transform: translate(-50%, -50%) scale(0.8); font-size: 3rem; font-weight: 900; letter-spacing: 6px; opacity: 0; pointer-events: none; z-index: 8; text-shadow: 0 0 20px currentColor, 0 4px 10px #000; transition: opacity 0.25s, transform 0.25s; width: max-content; max-width: 94vw; text-align: center; }
 #toast.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 
-@media (max-width: 700px) {
+@media (max-width: 700px), (max-width: 950px) and (max-height: 450px) and (min-aspect-ratio: 3/2) {
   #hud:has(#view-controls:not(.hidden)) #btn-fleets { display: block; position: absolute; top: 104px; left: 50%; translate: -50% 0; padding: 6px 10px; }
   #fleets { display: none; top: 140px; }
   #hud:has(#view-controls:not(.hidden)) #btn-fleets[aria-expanded="true"] + #fleets { display: flex; }
@@ -101,4 +101,21 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
   .fleet-panel li .pips { display: none; }
   #toast { font-size: 2rem; }
   .panel h1 { font-size: 1.8rem; }
+}
+
+@media (max-width: 950px) and (max-height: 450px) and (min-aspect-ratio: 3/2) {
+  :root { --hud-rail: min(22vw, 145px, calc((100vw - 90vh) / 2 - 8px)); }
+  #status-bar { width: calc(100% - 2 * var(--hud-rail) - 24px); }
+  #hud:has(#view-controls:not(.hidden)) #btn-fleets { top: 12px; left: auto; right: 8px; translate: none; width: var(--hud-rail); }
+  #placement-controls, #view-controls, #powers {
+    bottom: auto; transform: none; width: var(--hud-rail); flex-direction: column; align-items: stretch;
+  }
+  #placement-controls, #view-controls { top: 54px; left: auto; right: 8px; }
+  #placement-controls button, #view-controls button { padding: 7px 6px; }
+  #powers { top: 12px; left: 8px; }
+  #btn-music { max-width: var(--hud-rail); left: 8px; bottom: 8px; }
+  #btn-mute { right: 8px; bottom: 8px; }
+  #fleets { top: 54px; left: 8px; right: 8px; }
+  .fleet-panel { width: var(--hud-rail); max-height: calc(100vh - 106px); overflow-y: auto; }
+  #hud:has(#btn-fleets[aria-expanded="true"]) :is(#view-controls, #powers) { visibility: hidden; }
 }

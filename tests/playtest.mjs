@@ -47,18 +47,34 @@ async function click(id) {
   const [x, y] = await run('(() => { const el = document.getElementById(' + JSON.stringify(id) + '); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()');
   await mouse(x, y);
 }
-async function board(r, c, name = 'enemy', button = 'left') {
-  const [x, y] = await run(`(async () => {
+function onBoard(name, code) {
+  return run(`(async () => {
     const T = await import('./vendor/three.module.js');
     const aspect = innerWidth / innerHeight, t = Math.tan(25 * Math.PI / 180), d = Math.max(6.75 / (t * aspect), 6.25 / t) * 1.08;
     const cx = '${name}' === 'mine' ? -7 : 7;
     const look = new T.Vector3(cx, 0, -0.6), cam = new T.PerspectiveCamera(50, aspect, 0.1, 1000);
     cam.position.copy(look).add(new T.Vector3(0, 0.74, 0.67).normalize().multiplyScalar(d));
     cam.lookAt(look); cam.updateMatrixWorld();
-    const p = new T.Vector3(cx - 4.5 + ${c}, 0.13, -4.5 + ${r}).project(cam);
-    return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2];
+    function tile(r, c) {
+      const p = new T.Vector3(cx - 4.5 + c, 0.13, -4.5 + r).project(cam);
+      return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2];
+    }
+    ${code}
   })()`);
+}
+async function board(r, c, name = 'enemy', button = 'left') {
+  const [x, y] = await onBoard(name, `return tile(${r}, ${c})`);
   await mouse(x, y, button);
+}
+function blockedTiles(name) {
+  return onBoard(name, `
+    const blocked = [];
+    for (let r = 0; r < 10; r++) for (let c = 0; c < 10; c++) {
+      const el = document.elementFromPoint(...tile(r, c));
+      if (el?.id !== 'scene') blocked.push('ABCDEFGHIJ'[r] + (c + 1) + ':' + (el?.closest('[id]')?.id || el?.tagName));
+    }
+    return blocked;
+  `);
 }
 async function setup(width, height) {
   await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
@@ -176,12 +192,14 @@ try {
   assert.match(await run(status), /^0\/9 deployed · Place .+ on water\./);
   await click('btn-random');
   assert.deepEqual(await run(overlappingAudio), []);
+  assert.deepEqual(await blockedTiles('mine'), [], '320×568 placement tiles blocked');
   assert.match(await run(status), /^9\/9 deployed · Ready for battle/);
   assert.deepEqual(await state('[S.myShips.length,S.myShips.filter(x => x.kind === "land").length,S.quota]'), [9, 4, 5]);
   await defer(800);
   await snap('mobile-story-placement');
   await ready();
   assert.deepEqual(await run(overlappingAudio), []);
+  assert.deepEqual(await blockedTiles('enemy'), [], '320×568 battle tiles blocked');
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
   await click('btn-fleets');
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
@@ -194,6 +212,24 @@ try {
   await click('btn-again');
   assert.match(await run('document.querySelector("#brief-title").textContent'), /Iwo Jima/);
   console.log('320px Story: clear board, toggleable fleet lists, nine-piece deployment, 5-piece objective, Saipan → Iwo Jima');
+
+  for (const [width, height] of [[667, 375], [568, 320], [740, 360]]) {
+    await setup(width, height);
+    await click('btn-ai');
+    assert.deepEqual(await blockedTiles('mine'), [], `${width}×${height} placement tiles blocked`);
+    await click('btn-random');
+    assert.deepEqual(await run(overlappingAudio), []);
+    await ready();
+    assert.deepEqual(await blockedTiles('enemy'), [], `${width}×${height} battle tiles blocked`);
+    assert.deepEqual(await run(overlappingAudio), []);
+    await click('btn-fleets');
+    assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
+    assert.deepEqual(await blockedTiles('enemy'), [], `${width}×${height} tiles blocked by fleet lists`);
+    await click('btn-fleets');
+    assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
+    if (width === 667) await snap('landscape-battle');
+    console.log(`${width}×${height} landscape: all 100 tile centers clear in placement and battle`);
+  }
   assert.deepEqual(errors, []);
   console.log('No uncaught browser errors');
 } finally {
