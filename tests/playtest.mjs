@@ -263,6 +263,15 @@ try {
   assert.match(await run('document.querySelector("#brief-title").textContent'), /Iwo Jima/);
   console.log('320px Story: clear board, board tap closes fleet lists without firing, nine-piece deployment, Saipan → Iwo Jima');
 
+  await setup(1024, 320);
+  await click('btn-command');
+  assert.equal(await state('S.mode'), 'command');
+  assert.equal(await run(`(() => {
+    const pips = [...document.querySelectorAll('#fleets .pips')];
+    return pips.length > 0 && pips.every(el => el.textContent && el.getBoundingClientRect().width > 0);
+  })()`), true);
+  console.log('1024×320 Fleet Command: ship condition indicators remain visible');
+
   assert.deepEqual(errors, []);
   console.log('No uncaught browser errors');
 } finally {

@@ -107,7 +107,7 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
   body:not(.command) #btn-music { bottom: 18px; left: 14px; right: auto; }
   body:not(.command) #music-panel { bottom: 60px; left: 14px; right: auto; }
   .fleet-panel { min-width: 0; font-size: 0.7rem; padding: 6px 8px; pointer-events: auto; }
-  .fleet-panel li .pips { display: none; }
+  body:not(.command) .fleet-panel li .pips { display: none; }
   #toast { font-size: 2rem; }
   .panel h1 { font-size: 1.8rem; }
 }
