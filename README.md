@@ -6,6 +6,21 @@ A browser Battleship game set in the 1942 Pacific: the US Navy against the Imper
 - **Free multiplayer:** players connect directly to each other (WebRTC via [PeerJS](https://peerjs.com/)). The free public PeerJS server only introduces the two browsers. There is no game server to run or pay for.
 - **Free hosting:** it's a static site with no build step, so GitHub Pages can host it.
 
+## Fleet Command (vs computer)
+
+One shared board: your waters (blue) and enemy waters (red) back to back, hidden by clouds except near your ships.
+Each turn every ship gets one order, Move or Fire:
+
+| Ship | Move | Weapon |
+|---|---|---|
+| Carrier | 1 | Air raid: up to 3 planes anywhere. Starts with 5 planes, loses one per hit taken |
+| Battleship | 1 | Guns, range 5 |
+| Cruiser | 2 | Guns, range 4 |
+| Submarine | 2 | Torpedo, range 3. Planes can't hit it; only seen up close or by destroyers |
+| Destroyer | 3 | Guns, range 3. Dodges 40% of hits, shoots down planes within 2 squares |
+
+Planes miss half the time against ships deep in the planes' own waters.
+
 ## Play online with a friend
 1. Open the game and click **Create Online Game**.
 2. Send your friend the 4-letter code (or click **Copy Invite Link**).

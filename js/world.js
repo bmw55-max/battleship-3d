@@ -201,8 +201,8 @@ export function createWorld(canvas) {
   fill.position.set(-10, 15, 20);
   scene.add(fill);
 
-  scene.add(createBoard('mine', 'YOUR FLEET', 0x3fb4ff));
-  scene.add(createBoard('enemy', 'ENEMY WATERS', 0xff6a3a));
+  const boards = { mine: createBoard('mine', 'YOUR FLEET', 0x3fb4ff), enemy: createBoard('enemy', 'ENEMY WATERS', 0xff6a3a) };
+  scene.add(boards.mine, boards.enemy);
 
   // Tropical Pacific islands on the horizon
   const islandMat = new THREE.MeshStandardMaterial({ color: 0x1f3a28, roughness: 1, flatShading: true });
@@ -251,7 +251,7 @@ export function createWorld(canvas) {
   island(-Math.PI / 2 + 0.05, 150, 22, 10);
 
   return {
-    renderer, scene, camera, ocean, sky, hemi,
+    renderer, scene, camera, ocean, sky, hemi, boards,
     setTime(t) { ocean.material.uniforms.uTime.value = t; },
     setFlash(f) { ocean.material.uniforms.uFlash.value = f; sky.material.uniforms.uFlash.value = f; hemi.intensity = 1.6 + f * 3; },
     resize() {
