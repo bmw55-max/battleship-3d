@@ -506,7 +506,9 @@ export class FleetCommand {
       if (s.key === 'carrier') {
         if (s.planes > 0) {
           const n = Math.min(3, s.planes), picks = [];
-          const pool = [...targets.filter(([r, c]) => !this.shipAt(r, c, 'me')?.spec.stealth), ...memory];
+          const seen = new Set();
+          const pool = [...targets.filter(([r, c]) => !this.shipAt(r, c, 'me')?.spec.stealth), ...memory]
+            .filter(([r, c]) => { const k = key(r, c); if (seen.has(k)) return false; seen.add(k); return true; });
           while (picks.length < n && pool.length) picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
           while (picks.length < n) {
             const r = HALF + Math.floor(Math.random() * HALF), c = Math.floor(Math.random() * COLS);
