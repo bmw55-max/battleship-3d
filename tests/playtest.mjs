@@ -1,0 +1,190 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+
+const cdp = process.env.CDP_URL || 'http://localhost:9222';
+const url = process.env.GAME_URL || 'http://localhost:8080';
+const screenshots = process.env.SCREENSHOTS;
+const target = await fetch(new URL('/json/new?about:blank', cdp), { method: 'PUT' }).then(r => r.json());
+const ws = new WebSocket(target.webSocketDebuggerUrl);
+const defer = ms => new Promise(r => setTimeout(r, ms));
+await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+const pending = new Map();
+const errors = [];
+let id = 0;
+ws.onmessage = ({ data }) => {
+  const m = JSON.parse(data);
+  if (m.id) { pending.get(m.id)(m); pending.delete(m.id); }
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description);
+};
+async function send(method, params = {}) {
+  const req = ++id;
+  const res = new Promise(r => pending.set(req, r));
+  ws.send(JSON.stringify({ id: req, method, params }));
+  const { result, error } = await res;
+  if (error) throw Error(JSON.stringify(error));
+  return result;
+}
+async function run(code) {
+  const { result, exceptionDetails } = await send('Runtime.evaluate', { expression: code, returnByValue: true, awaitPromise: true });
+  if (exceptionDetails) throw Error(exceptionDetails.exception?.description || exceptionDetails.text);
+  return result.value;
+}
+const state = code => run('(() => { const { S } = window.__battleship; return ' + code + ' })()');
+async function until(code) {
+  for (let i = 0; i < 150; i++) {
+    if (await run(code)) return;
+    await defer(100);
+  }
+  throw Error('Timed out: ' + code);
+}
+async function mouse(x, y, button = 'left') {
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', button, clickCount: 1, x, y });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button, clickCount: 1, x, y });
+}
+async function click(id) {
+  const [x, y] = await run('(() => { const el = document.getElementById(' + JSON.stringify(id) + '); const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2] })()');
+  await mouse(x, y);
+}
+async function board(r, c, name = 'enemy', button = 'left') {
+  const [x, y] = await run(`(async () => {
+    const T = await import('./vendor/three.module.js');
+    const aspect = innerWidth / innerHeight, t = Math.tan(25 * Math.PI / 180), d = Math.max(6.75 / (t * aspect), 6.25 / t) * 1.08;
+    const cx = '${name}' === 'mine' ? -7 : 7;
+    const look = new T.Vector3(cx, 0, -0.6), cam = new T.PerspectiveCamera(50, aspect, 0.1, 1000);
+    cam.position.copy(look).add(new T.Vector3(0, 0.74, 0.67).normalize().multiplyScalar(d));
+    cam.lookAt(look); cam.updateMatrixWorld();
+    const p = new T.Vector3(cx - 4.5 + ${c}, 0.13, -4.5 + ${r}).project(cam);
+    return [(p.x + 1) * innerWidth / 2, (1 - p.y) * innerHeight / 2];
+  })()`);
+  await mouse(x, y, button);
+}
+async function setup(width, height) {
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
+  await send('Page.navigate', { url });
+  await until('!!window.__battleship');
+  await run('window.__battleship.timeScale = 6');
+}
+const status = 'document.querySelector("#status-text").textContent';
+async function ready() {
+  await click('btn-ready');
+  await until('window.__battleship.S.turn === "me"');
+  await defer(1200);
+}
+async function shot(r, c) {
+  await board(r, c);
+  await until(`window.__battleship.S.enemyGrid[${r}][${c}] !== 0`);
+}
+async function snap(name) {
+  if (!screenshots) return;
+  await mkdir(screenshots, { recursive: true });
+  const { data } = await send('Page.captureScreenshot', { format: 'png' });
+  await writeFile(join(screenshots, name + '.png'), Buffer.from(data, 'base64'));
+}
+try {
+  await send('Page.enable'); await send('Runtime.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+    if (location.origin === ${JSON.stringify(new URL(url).origin)}) {
+      let seed = 1942;
+      Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+    }
+  ` });
+  await setup(1280, 800);
+  await click('btn-ai');
+  assert.match(await run(status), /^0\/5 deployed · Place .+ on water\./);
+  await defer(900);
+  await board(0, 0, 'mine');
+  assert.equal(await state('S.myShips.length'), 1);
+  await click('btn-rotate');
+  await board(0, 0, 'mine');
+  assert.equal(await state('S.myShips.length'), 0);
+  await click('btn-random');
+  assert.equal(await state('S.myShips.length'), 5);
+  await click('btn-clear');
+  assert.equal(await run('document.querySelector("#btn-ready").disabled'), true);
+  await click('btn-random');
+  await ready();
+  const piece = await state('S.aiShips.find(x => x.len === 2).cells');
+  await shot(...piece[0]);
+  await until('!window.__battleship.S.busy');
+  assert.equal(await state('S.turn'), 'me');
+  await board(...piece[0]);
+  assert.equal(await state('S.busy'), false);
+  await shot(...piece[1]);
+  await until('!window.__battleship.S.busy');
+  assert.equal(await state('S.enemySunk.length'), 1);
+  await defer(1000);
+  console.log('Classic: placement, rotate, move, random, clear, hit keeps turn, duplicate ignored, sink counted');
+  const miss = await state('Array.from({length: 100}, (_, i) => [Math.floor(i / 10), i % 10]).find(([r,c]) => !S.aiShips.some(x => x.cells.some(([rr,cc]) => rr === r && cc === c)))');
+  await shot(...miss);
+  await until('window.__battleship.S.turn === "them"');
+  await until('window.__battleship.S.turn === "me" && !window.__battleship.S.busy');
+  assert.ok(await state('S.myGrid.flat().some(Boolean)'));
+  console.log('Classic: miss hands off to AI and control returns after AI miss');
+  await defer(1000);
+  const middle = await state('S.aiShips.flatMap(x => x.cells).find(([r,c]) => S.enemyGrid[r][c] === 0)');
+  await board(...middle, 'enemy', 'middle');
+  assert.equal(await state('S.busy'), false);
+  assert.equal(await state(`S.enemyGrid[${middle[0]}][${middle[1]}]`), 0);
+  console.log('Middle mouse does not fire a shot');
+  // Set up a late-game board with an exhausted strike area without playing nine extra turns.
+  const original = await state('S.enemyGrid.slice(0,3).map(row => row.slice(0,3))');
+  await run('window.__battleship.tryCheat("AIRSTRIKE"); for (let r=0;r<3;r++) for(let c=0;c<3;c++) window.__battleship.S.enemyGrid[r][c]=1');
+  const strikes = await state('S.powers.me.strike');
+  await click('pw-strike');
+  await board(1, 1);
+  assert.deepEqual(await state('[S.powers.me.strike, S.turn, S.armed, S.busy]'), [strikes, 'me', 'strike', false]);
+  assert.match(await run(status), /No new targets/);
+  await snap('classic-strike-feedback');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' });
+  assert.equal(await state('S.armed'), null);
+  assert.match(await run(status), /Pick a target/);
+  await click('btn-view-mine');
+  await click('pw-strike');
+  await defer(1400);
+  await board(1, 1, 'enemy', 'right');
+  assert.equal(await state('S.hover.board'), 'enemy');
+  assert.equal(await state('S.armed'), null);
+  console.log('Exhausted Air Strike keeps the charge and turn; Escape and right-click cancel; arming restores enemy view');
+  await run(`window.__battleship.tryCheat("NUCLEAR"); ${JSON.stringify(original)}.forEach((row,r) => row.forEach((cell,c) => window.__battleship.S.enemyGrid[r][c] = cell))`);
+  await click('pw-nuke');
+  await until('!document.querySelector("#message").classList.contains("hidden")');
+  assert.equal(await run('document.querySelector("#message-title").textContent'), 'VICTORY!');
+  await click('btn-again');
+  assert.equal(await state('S.phase'), 'placement');
+  assert.deepEqual(await state('[S.myShips.length,S.enemySunk.length,S.enemyGrid.flat().filter(Boolean).length,S.powers.me.nuke]'), [0, 0, 0, 0]);
+  console.log('Classic: win overlay and fresh board on Play Again');
+  await setup(320, 568);
+  await run('document.querySelector(\'[data-navy="usn"]\').click()');
+  await click('btn-story');
+  await click('btn-brief-reset');
+  assert.match(await run('document.querySelector("#brief-title").textContent'), /Saipan/);
+  await click('btn-brief-go');
+  assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
+  assert.match(await run(status), /^0\/9 deployed · Place .+ on water\./);
+  await click('btn-random');
+  const overlap = await run(`(() => {
+    const r = document.querySelector('#btn-ready').getBoundingClientRect(), m = document.querySelector('#btn-mute').getBoundingClientRect();
+    return Math.max(r.left, m.left) < Math.min(r.right, m.right) && Math.max(r.top, m.top) < Math.min(r.bottom, m.bottom);
+  })()`);
+  assert.equal(overlap, false);
+  assert.match(await run(status), /^9\/9 deployed · Ready for battle/);
+  assert.deepEqual(await state('[S.myShips.length,S.myShips.filter(x => x.kind === "land").length,S.quota]'), [9, 4, 5]);
+  await defer(800);
+  await snap('mobile-story-placement');
+  await ready();
+  await snap('mobile-story-battle');
+  await run('window.__battleship.tryCheat("NUCLEAR")');
+  await click('pw-nuke');
+  await until('!document.querySelector("#message").classList.contains("hidden")');
+  await click('btn-again');
+  assert.match(await run('document.querySelector("#brief-title").textContent'), /Iwo Jima/);
+  console.log('320px Story: unobstructed placement, nine-piece deployment, 5-piece objective, win advances Saipan → Iwo Jima');
+  assert.deepEqual(errors, []);
+  console.log('No uncaught browser errors');
+} finally {
+  ws.close();
+  await fetch(new URL('/json/close/' + target.id, cdp));
+}

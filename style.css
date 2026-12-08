@@ -89,10 +89,16 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
 
 @media (max-width: 700px) {
   #fleets { top: 108px; }
+  #hud:has(#placement-controls:not(.hidden)) #fleets { display: none; }
   #powers button { padding: 6px 7px; font-size: 0.75rem; }
   #powers { bottom: 62px; }
   .fleet-panel { min-width: 0; font-size: 0.7rem; padding: 6px 8px; }
   .fleet-panel li .pips { display: none; }
   #toast { font-size: 2rem; }
   .panel h1 { font-size: 1.8rem; }
+}
+
+@media (max-width: 350px) {
+  #placement-controls, #view-controls { bottom: 56px; }
+  #powers { bottom: 106px; }
 }
