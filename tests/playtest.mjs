@@ -123,7 +123,11 @@ const desktopSizes = [[900, 590], [1024, 640], [1280, 720]];
 async function checkBoardSizes(name, sizes, withFleetLists = false) {
   for (const [width, height] of sizes) {
     await resize(width, height);
-    await until(`innerWidth === ${width} && innerHeight === ${height}`);
+    await until(`(() => {
+      const canvas = document.querySelector('#scene').getBoundingClientRect();
+      return innerWidth === ${width} && innerHeight === ${height} &&
+        canvas.width === innerWidth && canvas.height === innerHeight;
+    })()`);
     assert.deepEqual(await blockedTiles(name), [], `${width}×${height} ${name} tiles blocked`);
     assert.deepEqual(await run(overlappingAudio), [], `${width}×${height} controls overlap audio`);
     if (withFleetLists) {
@@ -243,15 +247,16 @@ try {
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
   await click('btn-fleets');
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'flex');
-  await click('btn-fleets');
+  await board(9, 4);
   assert.equal(await run('getComputedStyle(document.querySelector("#fleets")).display'), 'none');
+  assert.deepEqual(await state('[S.enemyGrid[9][4], S.turn, S.busy]'), [0, 'me', false]);
   await snap('mobile-story-battle');
   await run('window.__battleship.tryCheat("NUCLEAR")');
   await click('pw-nuke');
   await until('!document.querySelector("#message").classList.contains("hidden")');
   await click('btn-again');
   assert.match(await run('document.querySelector("#brief-title").textContent'), /Iwo Jima/);
-  console.log('320px Story: clear board, toggleable fleet lists, nine-piece deployment, 5-piece objective, Saipan → Iwo Jima');
+  console.log('320px Story: clear board, board tap closes fleet lists without firing, nine-piece deployment, Saipan → Iwo Jima');
 
   assert.deepEqual(errors, []);
   console.log('No uncaught browser errors');

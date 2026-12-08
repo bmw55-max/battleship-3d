@@ -398,7 +398,7 @@ function recordKill(attacker) {
 // ---------------- Game flow ----------------
 function resetBoards() {
   clearLayer();
-  $('btn-fleets').setAttribute('aria-expanded', 'false');
+  setFleetListsOpen(false);
   Object.assign(S, {
     myShips: [], myGrid: emptyGrid(), enemyGrid: emptyGrid(), enemySunk: [], revealed: new Set(),
     turn: null, busy: false, localReady: false, pendingIncoming: [], resultWaiter: null, selectedKey: null,
@@ -971,6 +971,10 @@ function commandCell(e) {
   updatePointer(e);
   return raycaster.ray.intersectPlane(gridPlane, hitPt) ? command.pickCell(hitPt) : null;
 }
+function setFleetListsOpen(open) {
+  $('btn-fleets').setAttribute('aria-expanded', open);
+}
+
 canvas.addEventListener('pointermove', (e) => { if (command.active) return command.onHover(commandCell(e)); updatePointer(e); });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
@@ -982,6 +986,10 @@ canvas.addEventListener('pointerdown', (e) => {
   }
   if (!e.isPrimary || (e.button !== 0 && e.button !== 2)) return;
   updatePointer(e);
+  const fleetButton = $('btn-fleets');
+  if (e.button === 0 && S.hover && fleetButton.getAttribute('aria-expanded') === 'true' && fleetButton.offsetParent) {
+    return setFleetListsOpen(false);
+  }
   if (e.button === 2) return S.armed ? setArmedPower(null) : rotate();
   if (S.phase === 'placement') return placementClick();
   const h = S.hover;
@@ -1051,10 +1059,7 @@ $('btn-clear').onclick = clearPlacement;
 $('btn-ready').onclick = ready;
 $('btn-again').onclick = playAgain;
 $('btn-menu').onclick = goMenu;
-$('btn-fleets').onclick = (e) => {
-  const button = e.currentTarget;
-  button.setAttribute('aria-expanded', button.getAttribute('aria-expanded') !== 'true');
-};
+$('btn-fleets').onclick = (e) => setFleetListsOpen(e.currentTarget.getAttribute('aria-expanded') !== 'true');
 $('btn-view-mine').onclick = () => moveCamera('mine', 0.9);
 $('btn-view-enemy').onclick = () => moveCamera('enemy', 0.9);
 $('btn-mute').onclick = () => {
