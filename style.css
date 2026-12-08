@@ -147,9 +147,9 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
   body.command .fleet-panel { min-width: 0; font-size: 0.72rem; padding: 6px 8px; }
   body.command .fleet-panel h3 { font-size: 0.68rem; letter-spacing: 1px; }
   body.command #status-bar { width: min(460px, calc(100vw - 500px)); }
-  body.command #btn-music { max-width: 138px; padding: 7px 10px; font-size: 0.82rem; }
+  body.command #btn-music { max-width: 130px; padding: 7px 10px; font-size: 0.82rem; }
   body.command #btn-mute { padding: 7px 10px; font-size: 0.82rem; }
-  body.command #cmd-panel { width: min(520px, calc(100vw - 290px)); }
+  body.command #cmd-panel { width: min(520px, calc(100vw - 316px)); }
   body.command #cmd-info { font-size: 0.78rem; padding: 5px 8px; }
   body.command #cmd-panel button { padding: 8px 12px; font-size: 0.85rem; }
 }
@@ -170,7 +170,7 @@ label.button:hover { background: rgba(30, 70, 130, 0.6); }
   #powers { bottom: 56px; }
   #placement-controls, #view-controls { bottom: 8px; }
   #hud:has(:is(#placement-controls, #view-controls):not(.hidden)) ~ #btn-music {
-    bottom: 18px; left: 14px; right: auto; max-width: calc((100vw - 400px) / 2 - 22px);
+    bottom: 18px; left: 14px; right: auto; max-width: calc((100vw - 470px) / 2 - 22px);
   }
   #hud:has(:is(#placement-controls, #view-controls):not(.hidden)) ~ #music-panel { bottom: 60px; left: 14px; right: auto; }
 }

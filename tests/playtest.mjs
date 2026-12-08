@@ -445,6 +445,7 @@ try {
   assert.equal(await run('localStorage.getItem("battleship-song")'), 'march');
   // Upload valid minimal WAV file via #song-file
   const uploadOk = await run(`(async () => {
+    const before = document.querySelectorAll('#song-list li[data-id^="custom:"]').length;
     const buf = new ArrayBuffer(44 + 800);
     const v = new DataView(buf);
     const str = (o, s) => [...s].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
@@ -459,7 +460,7 @@ try {
     input.files = dt.files;
     input.dispatchEvent(new Event('change'));
     for (let i = 0; i < 40; i++) {
-      if (document.querySelector('#song-list li[data-id^="custom:"]')) return true;
+      if (document.querySelectorAll('#song-list li[data-id^="custom:"]').length > before && window.__battleship.audio.song === null) return true;
       await new Promise(r => setTimeout(r, 100));
     }
     return false;
@@ -467,6 +468,20 @@ try {
   assert.equal(uploadOk, true, 'Valid custom WAV upload should be added and selected');
   assert.equal(await run('window.__battleship.audio.song'), null);
   await snap('music-custom-track');
+  // Verify long custom track name on #btn-music does not overlap #cmd-panel at 800×560
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape' });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape' });
+  await resize(800, 560);
+  await defer(200);
+  const customOverlap = await run(`(() => {
+    const a = document.getElementById('btn-music').getBoundingClientRect();
+    const b = document.getElementById('cmd-panel').getBoundingClientRect();
+    return Math.max(a.left, b.left) < Math.min(a.right, b.right) && Math.max(a.top, b.top) < Math.min(a.bottom, b.bottom);
+  })()`);
+  assert.equal(customOverlap, false, 'Long custom track name on #btn-music must not overlap #cmd-panel at 800×560');
+  await resize(1280, 720);
+  await click('btn-music');
+  await defer(150);
   // Upload invalid file -> should reject with toast and NOT add another custom song
   const customCountBefore = await run('document.querySelectorAll("#song-list li[data-id^=\'custom:\']").length');
   await run(`(async () => {
@@ -479,9 +494,9 @@ try {
   })()`);
   assert.equal(await run('document.querySelectorAll("#song-list li[data-id^=\'custom:\']").length'), customCountBefore);
   assert.match(await run('document.getElementById("toast").textContent'), /UNSUPPORTED AUDIO FILE/);
-  // Delete the custom song -> falls back cleanly to Battle Stations
-  await run('document.querySelector("#song-list li[data-id^=\'custom:\'] button.del").click()');
-  await until('window.__battleship.audio.song?.id === "battle" && document.querySelectorAll("#song-list li[data-id^=\'custom:\']").length === 0');
+  // Delete the uploaded custom song -> falls back cleanly to Battle Stations
+  await run('document.querySelector("#song-list li.selected button.del").click()');
+  await until(`window.__battleship.audio.song?.id === "battle" && document.querySelectorAll("#song-list li[data-id^='custom:']").length === ${customCountBefore - 1}`);
   console.log('Music modes: theme switching, custom audio upload/delete, invalid file rejection, and panel bounds verified');
 
   assert.deepEqual(errors, []);
